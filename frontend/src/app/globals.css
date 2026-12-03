@@ -1,0 +1,114 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@font-face {
+  font-family: "PatrickHandLocal";
+  src: url("/fonts/PatrickHand-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "CaveatLocal";
+  src: url("/fonts/Caveat.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --background: 45 29% 97%;
+  --foreground: 30 8% 12%;
+  --card: 0 0% 100%;
+  --card-foreground: 30 8% 12%;
+  --sidebar: 42 20% 94%;
+  --primary: 15 55% 51%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 40 16% 93%;
+  --secondary-foreground: 30 8% 15%;
+  --muted: 40 15% 93%;
+  --muted-foreground: 30 6% 44%;
+  --accent: 40 18% 91%;
+  --accent-foreground: 30 8% 12%;
+  --border: 38 15% 87%;
+  --input: 38 15% 85%;
+  --ring: 15 55% 51%;
+  --radius: 0.75rem;
+}
+
+.dark {
+  --background: 30 5% 13%;
+  --foreground: 40 15% 92%;
+  --card: 30 5% 17%;
+  --card-foreground: 40 15% 92%;
+  --sidebar: 30 5% 10%;
+  --primary: 15 62% 60%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 30 5% 21%;
+  --secondary-foreground: 40 15% 92%;
+  --muted: 30 5% 20%;
+  --muted-foreground: 35 8% 64%;
+  --accent: 30 5% 23%;
+  --accent-foreground: 40 15% 92%;
+  --border: 30 5% 25%;
+  --input: 30 5% 25%;
+  --ring: 15 62% 60%;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+body {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-feature-settings: "rlig" 1, "calt" 1;
+}
+
+/* Realistic Notebook Paper Surfaces for Handwritten Notes */
+.notebook-paper-ruled {
+  background-color: #fffdf7;
+  background-image:
+    linear-gradient(90deg, transparent 58px, #f29494 58px, #f29494 60px, transparent 60px),
+    repeating-linear-gradient(to bottom, transparent, transparent 27px, #d3e3f8 27px, #d3e3f8 28px);
+  background-size: 100% 100%, 100% 28px;
+}
+
+.notebook-paper-grid {
+  background-color: #fffdf9;
+  background-image:
+    linear-gradient(90deg, transparent 58px, #f2a2a2 58px, #f2a2a2 60px, transparent 60px),
+    linear-gradient(to right, #e2ecf8 1px, transparent 1px),
+    linear-gradient(to bottom, #e2ecf8 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px, 22px 22px;
+}
+
+.notebook-paper-plain {
+  background-color: #fffdf8;
+}
+
+.font-hand-body {
+  font-family: "PatrickHandLocal", "Comic Sans MS", cursive, sans-serif;
+}
+
+.font-hand-heading {
+  font-family: "CaveatLocal", "PatrickHandLocal", cursive, sans-serif;
+}
+
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}

@@ -1,0 +1,718 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import {
+  PenTool,
+  Download,
+  RefreshCw,
+  Edit3,
+  Save,
+  Trash2,
+  Sparkles,
+  BookMarked,
+  GitBranch,
+  Network,
+} from "lucide-react";
+import { api } from "@/lib/api";
+import { GeneratedNoteSummary, StructuredNoteContent, UploadedDocument } from "@/lib/types";
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Input,
+  Select,
+  Textarea,
+  useToast,
+} from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
+
+function highlightText(text: string, keywords: string[], enabled: boolean) {
+  if (!enabled || !keywords.length || !text) return text;
+  const escaped = keywords
+    .filter((k) => k.trim().length > 2)
+    .slice(0, 8)
+    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!escaped.length) return text;
+  const regex = new RegExp(`(${escaped.join("|")})`, "gi");
+  const parts = text.split(regex);
+  return parts.map((part, idx) =>
+    regex.test(part) ? (
+      <mark key={idx} className="rounded bg-yellow-200/90 px-1 text-slate-900">
+        {part}
+      </mark>
+    ) : (
+      <React.Fragment key={idx}>{part}</React.Fragment>
+    )
+  );
+}
+
+export default function NotesStudioPage() {
+  const { toast } = useToast();
+  const [docs, setDocs] = useState<UploadedDocument[]>([]);
+  const [library, setLibrary] = useState<GeneratedNoteSummary[]>([]);
+  const [activeNote, setActiveNote] = useState<GeneratedNoteSummary | null>(null);
+  const [generating, setGenerating] = useState(false);
+
+  // Customization controls
+  const [documentId, setDocumentId] = useState<string>("");
+  const [sourceText, setSourceText] = useState("");
+  const [title, setTitle] = useState("");
+  const [subject, setSubject] = useState("General");
+  const [noteMode, setNoteMode] = useState<"diagram_theory" | "theory_only" | "diagram_only">("diagram_theory");
+  const [detailLevel, setDetailLevel] = useState<"short" | "detailed">("detailed");
+  const [language, setLanguage] = useState<"English" | "Hinglish">("English");
+  const [paperStyle, setPaperStyle] = useState<"ruled" | "plain" | "grid">("ruled");
+  const [inkColor, setInkColor] = useState<"blue" | "black">("blue");
+
+  const [highlightKeywords, setHighlightKeywords] = useState(true);
+  const [includeFormulas, setIncludeFormulas] = useState(true);
+  const [includeExamples, setIncludeExamples] = useState(true);
+  const [includeDiagrams, setIncludeDiagrams] = useState(true);
+  const [includeFlowcharts, setIncludeFlowcharts] = useState(true);
+  const [includeMindmaps, setIncludeMindmaps] = useState(true);
+  const [includeExamQuestions, setIncludeExamQuestions] = useState(true);
+
+  // Editor state
+  const [editMode, setEditMode] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDraft, setEditDraft] = useState<StructuredNoteContent | null>(null);
+
+  const loadAll = async () => {
+    try {
+      const [docsRes, notesRes] = await Promise.all([
+        api.get<{ documents: UploadedDocument[] }>("/api/documents"),
+        api.get<{ notes: GeneratedNoteSummary[] }>("/api/notes"),
+      ]);
+      setDocs(docsRes.documents);
+      setLibrary(notesRes.notes);
+      if (!activeNote && notesRes.notes.length > 0) {
+        setActiveNote(notesRes.notes[0]);
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to load notes studio", "error");
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+    const params = new URLSearchParams(window.location.search);
+    const docParam = params.get("doc");
+    if (docParam) setDocumentId(docParam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const buildPayload = () => ({
+    document_id: documentId ? Number(documentId) : null,
+    source_text: documentId ? undefined : sourceText,
+    title: title || undefined,
+    subject,
+    note_mode: noteMode,
+    detail_level: detailLevel,
+    language,
+    paper_style: paperStyle,
+    ink_color: inkColor,
+    highlight_keywords: highlightKeywords,
+    include_formulas: includeFormulas,
+    include_examples: includeExamples,
+    include_diagrams: includeDiagrams,
+    include_flowcharts: includeFlowcharts,
+    include_mindmaps: includeMindmaps,
+    include_exam_questions: includeExamQuestions,
+  });
+
+  const handleGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setGenerating(true);
+    try {
+      const res = await api.post<{ note: GeneratedNoteSummary }>("/api/notes/generate", buildPayload());
+      setActiveNote(res.note);
+      setEditMode(false);
+      toast("Handwritten notebook notes & PDF generated!", "success");
+      await loadAll();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to generate notes", "error");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleRegenerate = async () => {
+    if (!activeNote) return;
+    setGenerating(true);
+    try {
+      const res = await api.post<{ note: GeneratedNoteSummary }>(
+        `/api/notes/${activeNote.id}/regenerate`,
+        buildPayload()
+      );
+      setActiveNote(res.note);
+      toast("Notes regenerated with updated settings!", "success");
+      await loadAll();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Regeneration failed", "error");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!activeNote) return;
+    try {
+      const safeName = `${activeNote.title.replace(/[^a-z0-9]/gi, "_").slice(0, 40)}.pdf`;
+      await api.downloadBlob(`/api/notes/${activeNote.id}/pdf`, safeName);
+      toast("Downloading handwritten PDF...", "success");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "PDF download failed", "error");
+    }
+  };
+
+  const startEdit = () => {
+    if (!activeNote?.structured_content) return;
+    setEditTitle(activeNote.title);
+    setEditDraft(JSON.parse(JSON.stringify(activeNote.structured_content)));
+    setEditMode(true);
+  };
+
+  const saveEdit = async () => {
+    if (!activeNote || !editDraft) return;
+    try {
+      const res = await api.put<{ note: GeneratedNoteSummary }>(`/api/notes/${activeNote.id}`, {
+        title: editTitle,
+        paper_style: paperStyle,
+        ink_color: inkColor,
+        structured_content: editDraft,
+      });
+      setActiveNote(res.note);
+      setEditMode(false);
+      toast("Saved edited notes & updated PDF!", "success");
+      await loadAll();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to save edits", "error");
+    }
+  };
+
+  const deleteNote = async (id: number) => {
+    try {
+      await api.del(`/api/notes/${id}`);
+      toast("Note deleted from library.", "info");
+      if (activeNote?.id === id) setActiveNote(null);
+      await loadAll();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Delete failed", "error");
+    }
+  };
+
+  const sc = activeNote?.structured_content;
+  const activePaper = activeNote?.paper_style || paperStyle;
+  const activeInk = activeNote?.ink_color || inkColor;
+  const paperClass =
+    activePaper === "grid"
+      ? "notebook-paper-grid"
+      : activePaper === "plain"
+      ? "notebook-paper-plain"
+      : "notebook-paper-ruled";
+  const inkTextClass = activeInk === "black" ? "text-slate-900" : "text-blue-900";
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-12">
+      {/* Left Studio Controls */}
+      <div className="space-y-4 lg:col-span-4">
+        <Card className="p-5">
+          <div className="mb-3 flex items-center gap-2">
+            <PenTool className="h-4.5 w-4.5 text-primary" />
+            <h2 className="text-base font-semibold">Handwritten Notes Studio</h2>
+          </div>
+
+          <form onSubmit={handleGenerate} className="space-y-3.5">
+            <div>
+              <label className="mb-1 block text-xs font-medium">Source Document</label>
+              <Select value={documentId} onChange={(e) => setDocumentId(e.target.value)}>
+                <option value="">— Paste custom study text below —</option>
+                {docs.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.title} ({d.source_type.toUpperCase()})
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            {!documentId && (
+              <div>
+                <label className="mb-1 block text-xs font-medium">Paste Study Content</label>
+                <Textarea
+                  rows={4}
+                  placeholder="Paste chapter notes, definitions, or formulas..."
+                  value={sourceText}
+                  onChange={(e) => setSourceText(e.target.value)}
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium">Title (Optional)</label>
+                <Input
+                  placeholder="Auto from source"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Subject</label>
+                <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium">Note Mode</label>
+              <Select
+                value={noteMode}
+                onChange={(e) => setNoteMode(e.target.value as "diagram_theory" | "theory_only" | "diagram_only")}
+              >
+                <option value="diagram_theory">Diagram + Theory</option>
+                <option value="theory_only">Theory Only</option>
+                <option value="diagram_only">Diagram Only</option>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium">Detail Level</label>
+                <Select
+                  value={detailLevel}
+                  onChange={(e) => setDetailLevel(e.target.value as "short" | "detailed")}
+                >
+                  <option value="short">Short Revision Notes</option>
+                  <option value="detailed">Detailed Notes</option>
+                </Select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Language</label>
+                <Select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value as "English" | "Hinglish")}
+                >
+                  <option value="English">English</option>
+                  <option value="Hinglish">Hinglish</option>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-xs font-medium">Paper Style</label>
+                <Select
+                  value={paperStyle}
+                  onChange={(e) => setPaperStyle(e.target.value as "ruled" | "plain" | "grid")}
+                >
+                  <option value="ruled">Ruled Paper</option>
+                  <option value="plain">Plain Paper</option>
+                  <option value="grid">Grid Paper</option>
+                </Select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium">Ink Colour</label>
+                <Select
+                  value={inkColor}
+                  onChange={(e) => setInkColor(e.target.value as "blue" | "black")}
+                >
+                  <option value="blue">Blue Pen</option>
+                  <option value="black">Black Pen</option>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-border p-3 text-xs">
+              <div className="mb-1 font-semibold text-muted-foreground">Notebook Enhancements</div>
+              {[
+                ["Highlight important keywords", highlightKeywords, setHighlightKeywords],
+                ["Add formulas", includeFormulas, setIncludeFormulas],
+                ["Add examples", includeExamples, setIncludeExamples],
+                ["Add labelled diagrams", includeDiagrams, setIncludeDiagrams],
+                ["Add flowcharts", includeFlowcharts, setIncludeFlowcharts],
+                ["Add mind maps", includeMindmaps, setIncludeMindmaps],
+                ["Add important exam questions", includeExamQuestions, setIncludeExamQuestions],
+              ].map(([lbl, checked, setter], i) => (
+                <label key={i} className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={checked as boolean}
+                    onChange={(e) => (setter as (v: boolean) => void)(e.target.checked)}
+                    className="rounded border-border accent-primary"
+                  />
+                  <span>{lbl as string}</span>
+                </label>
+              ))}
+            </div>
+
+            <Button type="submit" className="w-full" disabled={generating}>
+              <Sparkles className="h-4 w-4" />
+              {generating ? "Crafting Handwritten Notes..." : "Generate Handwritten Notes"}
+            </Button>
+          </form>
+        </Card>
+
+        {/* Saved Notes Library */}
+        <Card className="p-4">
+          <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+            <BookMarked className="h-4 w-4 text-primary" />
+            My Notes Library ({library.length})
+          </div>
+          {library.length === 0 ? (
+            <p className="text-xs text-muted-foreground">Generated notes appear here automatically.</p>
+          ) : (
+            <div className="max-h-72 space-y-2 overflow-y-auto">
+              {library.map((n) => (
+                <div
+                  key={n.id}
+                  onClick={() => {
+                    setActiveNote(n);
+                    setEditMode(false);
+                  }}
+                  className={cn(
+                    "flex cursor-pointer items-center justify-between rounded-xl border p-2.5 text-xs transition-colors",
+                    activeNote?.id === n.id
+                      ? "border-primary bg-primary/10"
+                      : "border-border hover:bg-accent/50"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold">{n.title}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {n.note_mode.replace("_", " ")} · {n.paper_style} · {n.language}
+                    </div>
+                  </div>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteNote(n.id);
+                    }}
+                    className="p-1 text-muted-foreground hover:text-[#C04A44]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {/* Right Notebook Preview & Editor */}
+      <div className="space-y-4 lg:col-span-8">
+        {!activeNote || !sc ? (
+          <EmptyState
+            icon={<PenTool className="h-6 w-6" />}
+            title="Handwritten Notebook Preview"
+            description="Select a source document or paste notes on the left to generate realistic ruled, grid, or plain notebook notes with diagrams and PDF export."
+          />
+        ) : (
+          <>
+            <Card className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="indigo">{activeNote.note_mode.replace("_", " ")}</Badge>
+                <Badge>{activePaper} paper</Badge>
+                <Badge>{activeInk} ink</Badge>
+                <Badge variant="success">{activeNote.language}</Badge>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {editMode ? (
+                  <>
+                    <Button size="sm" onClick={saveEdit}>
+                      <Save className="h-3.5 w-3.5" /> Save & Rebuild PDF
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => setEditMode(false)}>
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button size="sm" variant="outline" onClick={startEdit}>
+                      <Edit3 className="h-3.5 w-3.5" /> Edit Notes
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={handleRegenerate} disabled={generating}>
+                      <RefreshCw className="h-3.5 w-3.5" /> Regenerate
+                    </Button>
+                    <Button size="sm" onClick={handleDownloadPdf}>
+                      <Download className="h-3.5 w-3.5" /> Download PDF
+                    </Button>
+                  </>
+                )}
+              </div>
+            </Card>
+
+            {editMode && editDraft ? (
+              <Card className="space-y-4 p-5">
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Notebook Title</label>
+                  <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                </div>
+                {editDraft.sections.map((sec, idx) => (
+                  <div key={idx} className="space-y-2 rounded-xl border border-border p-3.5">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Input
+                        placeholder="Section heading"
+                        value={sec.heading}
+                        onChange={(e) => {
+                          const next = { ...editDraft };
+                          next.sections[idx].heading = e.target.value;
+                          setEditDraft(next);
+                        }}
+                      />
+                      <Input
+                        placeholder="Margin note (optional)"
+                        value={sec.margin_note || ""}
+                        onChange={(e) => {
+                          const next = { ...editDraft };
+                          next.sections[idx].margin_note = e.target.value;
+                          setEditDraft(next);
+                        }}
+                      />
+                    </div>
+                    <Input
+                      placeholder="Definition (optional)"
+                      value={sec.definition || ""}
+                      onChange={(e) => {
+                        const next = { ...editDraft };
+                        next.sections[idx].definition = e.target.value;
+                        setEditDraft(next);
+                      }}
+                    />
+                    <Textarea
+                      rows={3}
+                      placeholder="Summary"
+                      value={sec.summary}
+                      onChange={(e) => {
+                        const next = { ...editDraft };
+                        next.sections[idx].summary = e.target.value;
+                        setEditDraft(next);
+                      }}
+                    />
+                    <Textarea
+                      rows={2}
+                      placeholder="Key points (one per line)"
+                      value={(sec.key_points || []).join("\n")}
+                      onChange={(e) => {
+                        const next = { ...editDraft };
+                        next.sections[idx].key_points = e.target.value.split("\n").filter(Boolean);
+                        setEditDraft(next);
+                      }}
+                    />
+                    <Input
+                      placeholder="Worked example (optional)"
+                      value={sec.example || ""}
+                      onChange={(e) => {
+                        const next = { ...editDraft };
+                        next.sections[idx].example = e.target.value;
+                        setEditDraft(next);
+                      }}
+                    />
+                  </div>
+                ))}
+                <div>
+                  <label className="mb-1 block text-xs font-medium">Quick Exam Recap</label>
+                  <Input
+                    placeholder="Quick revision tip"
+                    value={editDraft.quick_recap || ""}
+                    onChange={(e) => setEditDraft({ ...editDraft, quick_recap: e.target.value })}
+                  />
+                </div>
+              </Card>
+            ) : (
+              /* Realistic Notebook Sheet */
+              <div
+                className={cn(
+                  "relative overflow-hidden rounded-2xl border border-amber-200/70 p-6 pl-20 shadow-xl sm:p-10 sm:pl-24",
+                  paperClass,
+                  inkTextClass
+                )}
+              >
+                {/* Spiral Notebook Holes */}
+                <div className="pointer-events-none absolute inset-y-6 left-4 flex flex-col justify-between">
+                  {Array.from({ length: 14 }).map((_, i) => (
+                    <span
+                      key={i}
+                      className="h-3.5 w-3.5 rounded-full border border-slate-300 bg-slate-200 shadow-inner"
+                    />
+                  ))}
+                </div>
+
+                {/* Notebook Title Header */}
+                <div className="border-b-2 border-blue-500/40 pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 font-hand-body">
+                    <span>Subject: {sc.subject}</span>
+                    <span>
+                      {sc.detail_level?.toUpperCase()} · {sc.language}
+                    </span>
+                  </div>
+                  <h2 className="mt-1 font-hand-heading text-3xl font-bold underline decoration-wavy decoration-blue-500/50 sm:text-4xl">
+                    {activeNote.title}
+                  </h2>
+                </div>
+
+                {/* Sections */}
+                <div className="mt-6 space-y-6 font-hand-body text-[17px] leading-[28px]">
+                  {sc.sections.map((sec, idx) => (
+                    <div key={idx} className="relative space-y-2">
+                      {sec.margin_note && (
+                        <div className="mb-1 text-xs font-semibold text-rose-600 sm:absolute sm:-left-20 sm:top-1 sm:w-16 sm:text-right sm:leading-tight">
+                          ★ {sec.margin_note}
+                        </div>
+                      )}
+
+                      <h3 className="font-hand-heading text-2xl font-bold underline decoration-blue-500/40">
+                        {idx + 1}. {sec.heading}
+                      </h3>
+
+                      {sec.definition && (
+                        <div className="rounded-xl border border-blue-400/50 bg-blue-50/70 px-4 py-2.5 text-[16px]">
+                          <span className="font-bold">Def: </span>
+                          {highlightText(sec.definition, sc.keywords || [], highlightKeywords)}
+                        </div>
+                      )}
+
+                      {sec.summary && (
+                        <p>{highlightText(sec.summary, sc.keywords || [], highlightKeywords)}</p>
+                      )}
+
+                      {sec.key_points?.length > 0 && (
+                        <ul className="space-y-1 pl-2">
+                          {sec.key_points.map((pt, pIdx) => (
+                            <li key={pIdx} className="flex items-start gap-2">
+                              <span className="font-bold text-blue-600">→</span>
+                              <span>{highlightText(pt, sc.keywords || [], highlightKeywords)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {sec.example && (
+                        <div className="rounded-xl border border-emerald-500/40 bg-emerald-50/70 px-4 py-2 text-[15px] text-emerald-950">
+                          {sec.example}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                  {/* Formulas Box */}
+                  {sc.formulas?.length > 0 && (
+                    <div className="rounded-2xl border-2 border-dashed border-indigo-400/60 bg-indigo-50/70 p-4">
+                      <div className="mb-2 font-hand-heading text-2xl font-bold text-indigo-900">
+                        ∑ Key Formulas & Relations
+                      </div>
+                      <div className="space-y-1.5 text-[16px]">
+                        {sc.formulas.map((f, i) => (
+                          <div key={i} className="flex flex-wrap gap-2">
+                            <span className="font-bold">• {f.name}:</span>
+                            <code className="rounded bg-white/80 px-2 py-0.5 font-mono text-sm text-indigo-950">
+                              {f.formula}
+                            </code>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Labelled Concept Diagrams */}
+                  {sc.diagrams?.length > 0 && (
+                    <div className="space-y-3">
+                      {sc.diagrams.map((diag, dIdx) => (
+                        <div key={dIdx} className="rounded-2xl border-2 border-indigo-400/50 bg-white/80 p-4">
+                          <div className="mb-1 font-hand-heading text-2xl font-bold text-indigo-900">
+                            {diag.title || "Concept Diagram"}
+                          </div>
+                          {diag.caption && (
+                            <p className="mb-3 text-xs text-slate-600">{diag.caption}</p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {(diag.nodes || []).map((lbl, nIdx) => (
+                              <React.Fragment key={nIdx}>
+                                <div className="rounded-xl border border-indigo-400 bg-indigo-50 px-3 py-1.5 text-sm font-semibold text-indigo-950">
+                                  {lbl}
+                                </div>
+                                {nIdx < (diag.nodes?.length || 0) - 1 && (
+                                  <span className="text-lg font-bold text-indigo-500">→</span>
+                                )}
+                              </React.Fragment>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Hand-Drawn Style Flowchart */}
+                  {sc.flowchart && sc.flowchart.nodes?.length > 0 && (
+                    <div className="rounded-2xl border-2 border-blue-400/50 bg-white/80 p-4">
+                      <div className="mb-3 flex items-center gap-2 font-hand-heading text-2xl font-bold">
+                        <GitBranch className="h-5 w-5 text-blue-600" />
+                        {sc.flowchart.title || "Process Flowchart"}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {sc.flowchart.nodes.map((node, idx) => (
+                          <React.Fragment key={node.id || idx}>
+                            <div className="rounded-xl border-2 border-blue-500/70 bg-blue-50 px-3.5 py-2 text-sm font-semibold shadow-sm">
+                              {node.label}
+                            </div>
+                            {idx < sc.flowchart!.nodes.length - 1 && (
+                              <span className="text-xl font-bold text-blue-600">➔</span>
+                            )}
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Visual Mind Map */}
+                  {sc.mindmap && sc.mindmap.branches?.length > 0 && (
+                    <div className="rounded-2xl border-2 border-amber-400/60 bg-amber-50/60 p-4">
+                      <div className="mb-3 flex items-center gap-2 font-hand-heading text-2xl font-bold text-amber-950">
+                        <Network className="h-5 w-5 text-amber-700" />
+                        Mind Map: {sc.mindmap.center}
+                      </div>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {sc.mindmap.branches.map((br, bIdx) => (
+                          <div key={bIdx} className="rounded-xl border border-amber-400/50 bg-white/80 p-3">
+                            <div className="font-bold text-amber-900">↳ {br.branch}</div>
+                            <ul className="mt-1 space-y-0.5 pl-4 text-sm text-slate-700">
+                              {br.leaves.map((lf, lIdx) => (
+                                <li key={lIdx}>• {lf}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Important Exam Questions */}
+                  {sc.exam_questions?.length > 0 && (
+                    <div className="rounded-2xl border border-rose-300 bg-rose-50/60 p-4 text-slate-900">
+                      <div className="mb-2 font-hand-heading text-2xl font-bold text-rose-900">
+                        Important Exam Questions
+                      </div>
+                      <div className="space-y-2 text-[16px]">
+                        {sc.exam_questions.map((eq, i) => (
+                          <div key={i}>
+                            <div className="font-bold">{eq.question}</div>
+                            {eq.hint && <div className="pl-4 text-sm text-slate-600">Hint: {eq.hint}</div>}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {sc.quick_recap && (
+                    <div className="rounded-xl border border-yellow-400 bg-yellow-100/90 px-4 py-2.5 text-[16px] font-semibold text-slate-900">
+                      {sc.quick_recap}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
