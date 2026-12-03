@@ -4,7 +4,8 @@ import secrets
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -25,6 +26,7 @@ from app.services.document_processor import (
     extract_pdf_with_ocr,
 )
 from app.services.rag_service import index_document_chunks
+from app.services.supabase_service import supabase_service
 from app.services.youtube_service import YouTubeTranscriptError, process_youtube_url
 
 router = APIRouter(prefix="/api/documents", tags=["Documents & Materials"])
@@ -36,6 +38,7 @@ def _serialize_doc(doc: UploadedDocument, include_text: bool = False) -> dict:
         "id": doc.id,
         "title": doc.title,
         "filename": doc.filename,
+        "storage_key": doc.storage_key,
         "source_type": doc.source_type,
         "source_url": doc.source_url,
         "subject": doc.subject,
@@ -54,16 +57,42 @@ def _serialize_doc(doc: UploadedDocument, include_text: bool = False) -> dict:
 
 @router.get("")
 def list_documents(
+    q: Optional[str] = Query(None),
+    subject: Optional[str] = Query(None),
+    source_type: Optional[str] = Query(None),
+    page: int = Query(1, ge=1),
+    limit: int = Query(100, ge=1, le=200),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    query = db.query(UploadedDocument).filter(UploadedDocument.user_id == current_user.id)
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        query = query.filter(
+            or_(
+                UploadedDocument.title.ilike(term),
+                UploadedDocument.subject.ilike(term),
+                UploadedDocument.filename.ilike(term),
+            )
+        )
+    if subject and subject.strip() and subject.strip().lower() != "all":
+        query = query.filter(UploadedDocument.subject == subject.strip())
+    if source_type and source_type.strip() and source_type.strip().lower() != "all":
+        query = query.filter(UploadedDocument.source_type == source_type.strip())
+
+    total = query.count()
     docs = (
-        db.query(UploadedDocument)
-        .filter(UploadedDocument.user_id == current_user.id)
-        .order_by(UploadedDocument.created_at.desc())
+        query.order_by(UploadedDocument.created_at.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
         .all()
     )
-    return {"documents": [_serialize_doc(d) for d in docs]}
+    return {
+        "documents": [_serialize_doc(d) for d in docs],
+        "total": total,
+        "page": page,
+        "limit": limit,
+    }
 
 
 @router.get("/{doc_id}")
@@ -101,14 +130,20 @@ async def upload_documents(
         ext = validate_uploaded_file(upload.filename or "file.pdf", upload.content_type, len(raw_bytes))
         safe_name = sanitize_filename(upload.filename or "document.pdf")
         stored_name = f"{secrets.token_hex(6)}_{safe_name}"
-        dest_path = Path(settings.UPLOAD_DIR) / stored_name
 
         if ext == ".pdf":
             validate_pdf_magic(raw_bytes)
-            dest_path.write_bytes(raw_bytes)
+            storage_key, local_vault_path = supabase_service.save_bytes(
+                user_uuid=str(current_user.id),
+                category="uploads",
+                filename=stored_name,
+                data=raw_bytes,
+                content_type="application/pdf",
+            )
             extracted = extract_pdf_with_ocr(raw_bytes)
             full_text = extracted["full_text"]
             if not full_text:
+                supabase_service.delete_object(storage_key, local_vault_path)
                 raise HTTPException(
                     status_code=422,
                     detail=f"Could not extract readable text from '{upload.filename}'. Please check the PDF.",
@@ -120,9 +155,16 @@ async def upload_documents(
             ocr_used = extracted["ocr_used"]
             meta = {"ocr_pages": extracted["ocr_pages"]}
         else:
-            dest_path.write_bytes(raw_bytes)
+            storage_key, local_vault_path = supabase_service.save_bytes(
+                user_uuid=str(current_user.id),
+                category="uploads",
+                filename=stored_name,
+                data=raw_bytes,
+                content_type="text/plain",
+            )
             full_text = clean_extracted_text(raw_bytes.decode("utf-8", errors="replace"))
             if not full_text:
+                supabase_service.delete_object(storage_key, local_vault_path)
                 raise HTTPException(status_code=422, detail=f"'{upload.filename}' contains no readable text.")
             chunks = chunk_plain_text(full_text)
             source_type = "text"
@@ -136,7 +178,8 @@ async def upload_documents(
             user_id=current_user.id,
             title=title[:255],
             filename=safe_name,
-            file_path=str(dest_path),
+            file_path=local_vault_path,
+            storage_key=storage_key,
             source_type=source_type,
             subject=safe_subject,
             page_count=page_count,
@@ -269,11 +312,7 @@ def delete_document(
     )
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
-    if doc.file_path:
-        try:
-            Path(doc.file_path).unlink(missing_ok=True)
-        except Exception:
-            pass
+    supabase_service.delete_object(doc.storage_key or "", doc.file_path or "")
     index_file = Path(settings.VECTOR_INDEX_DIR) / f"doc_{doc.id}.json"
     index_file.unlink(missing_ok=True)
 

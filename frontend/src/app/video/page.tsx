@@ -40,6 +40,7 @@ export default function VideoLecturesPage() {
 
   useEffect(() => {
     loadVideos();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleExtract = async (e: React.FormEvent) => {

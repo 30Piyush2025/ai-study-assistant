@@ -4,7 +4,7 @@ import secrets
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from app.schemas import SummarizeRequest
 from app.security import get_current_user, sanitize_text
 from app.services.pdf_service import render_summary_pdf
 from app.services.study_tools_service import generate_summary
+from app.services.supabase_service import supabase_service
 
 router = APIRouter(prefix="/api/summarizer", tags=["AI Summarizer"])
 settings = get_settings()
@@ -70,10 +71,20 @@ def export_summary_pdf(
     current_user: User = Depends(get_current_user),
 ):
     safe_slug = "".join(c if c.isalnum() else "_" for c in payload.title[:32]).strip("_") or "summary"
-    out_path = str(Path(settings.GENERATED_PDF_DIR) / f"summary_{secrets.token_hex(4)}_{safe_slug}.pdf")
+    filename = f"summary_{secrets.token_hex(4)}_{safe_slug}.pdf"
+    out_path = str(Path(settings.GENERATED_PDF_DIR) / filename)
     render_summary_pdf(payload.title, payload.mode, payload.summary_text, out_path)
-    return FileResponse(
-        path=out_path,
+    pdf_bytes = Path(out_path).read_bytes()
+    Path(out_path).unlink(missing_ok=True)
+    supabase_service.save_bytes(
+        user_uuid=str(current_user.id),
+        category="generated_pdfs",
+        filename=filename,
+        data=pdf_bytes,
+        content_type="application/pdf",
+    )
+    return Response(
+        content=pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{safe_slug}_summary.pdf"'},
     )

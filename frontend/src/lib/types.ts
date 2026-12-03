@@ -1,5 +1,5 @@
 export interface User {
-  id: number;
+  id: string;
   name: string;
   email: string;
   role: string;
@@ -105,6 +105,7 @@ export interface UploadedDocument {
   id: number;
   title: string;
   filename?: string;
+  storage_key?: string;
   source_type: "pdf" | "scanned_pdf" | "text" | "youtube" | string;
   source_url?: string;
   subject: string;
@@ -240,6 +241,11 @@ export interface Flashcard {
   back: string;
   status: "new" | "known" | "need_revision";
   review_count: number;
+  ease_factor?: number;
+  interval_days?: number;
+  repetitions?: number;
+  next_review_at?: string | null;
+  is_due?: boolean;
   created_at: string;
 }
 

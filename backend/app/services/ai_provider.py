@@ -9,6 +9,7 @@ import httpx
 
 from app.config import get_settings
 from app.models import UserSetting
+from app.security import decrypt_secret
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -23,14 +24,10 @@ class AIProviderService:
 
     def __init__(self, user_settings: Optional[UserSetting] = None):
         self.provider = (user_settings.ai_provider if user_settings else None) or settings.AI_PROVIDER or "gemini"
-        self.gemini_key = (
-            (user_settings.custom_gemini_key if user_settings and user_settings.custom_gemini_key else "")
-            or settings.GEMINI_API_KEY
-        ).strip()
-        self.groq_key = (
-            (user_settings.custom_groq_key if user_settings and user_settings.custom_groq_key else "")
-            or settings.GROQ_API_KEY
-        ).strip()
+        custom_gem = decrypt_secret(user_settings.custom_gemini_key) if user_settings and user_settings.custom_gemini_key else ""
+        custom_groq = decrypt_secret(user_settings.custom_groq_key) if user_settings and user_settings.custom_groq_key else ""
+        self.gemini_key = (custom_gem or settings.GEMINI_API_KEY).strip()
+        self.groq_key = (custom_groq or settings.GROQ_API_KEY).strip()
         self.gemini_model = (user_settings.gemini_model if user_settings else None) or settings.GEMINI_MODEL
         self.groq_model = (user_settings.groq_model if user_settings else None) or settings.GROQ_MODEL
         self.embedding_model = settings.GEMINI_EMBEDDING_MODEL
@@ -173,28 +170,41 @@ class AIProviderService:
             return None, prov, f"Invalid JSON returned by {prov}; falling back to local parser."
 
     def embed_texts(self, texts: List[str]) -> Optional[List[List[float]]]:
-        """Generate dense vector embeddings via Google Gemini embedding API when key is available."""
+        """Generate dense vector embeddings via Gemini `batchEmbedContents` (batched in groups of 50)."""
         if not self.gemini_key or not texts:
             return None
         vectors: List[List[float]] = []
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.embedding_model}:embedContent"
+        batch_url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.embedding_model}:batchEmbedContents"
+        model_ref = f"models/{self.embedding_model}"
         try:
-            with httpx.Client(timeout=20.0) as client:
-                for text in texts[:60]:
+            with httpx.Client(timeout=30.0) as client:
+                for start in range(0, len(texts), 50):
+                    batch = texts[start : start + 50]
+                    requests_payload = [
+                        {
+                            "model": model_ref,
+                            "content": {"parts": [{"text": (txt or "")[:4000]}]},
+                        }
+                        for txt in batch
+                    ]
                     resp = client.post(
-                        url,
+                        batch_url,
                         params={"key": self.gemini_key},
-                        json={"content": {"parts": [{"text": text[:4000]}]}},
+                        json={"requests": requests_payload},
                     )
                     if resp.status_code != 200:
                         return None
-                    vec = resp.json().get("embedding", {}).get("values")
-                    if not vec:
+                    embeddings = resp.json().get("embeddings") or []
+                    if len(embeddings) != len(batch):
                         return None
-                    vectors.append(vec)
+                    for item in embeddings:
+                        vals = item.get("values")
+                        if not vals:
+                            return None
+                        vectors.append(vals)
             return vectors
         except Exception as exc:
-            logger.warning("Embedding call failed, falling back to local vector index: %s", exc)
+            logger.warning("Batch embedding call failed, falling back to local lexical index: %s", exc)
             return None
 
     async def stream_answer(

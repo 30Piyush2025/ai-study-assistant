@@ -72,17 +72,66 @@ def fetch_oembed_metadata(video_id: str) -> Dict[str, Any]:
     }
 
 
+def _normalize_segments(raw_items: Any) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for item in raw_items or []:
+        if isinstance(item, dict):
+            out.append({
+                "text": item.get("text", ""),
+                "start": float(item.get("start", 0.0)),
+                "duration": float(item.get("duration", 0.0)),
+            })
+        else:
+            out.append({
+                "text": getattr(item, "text", ""),
+                "start": float(getattr(item, "start", 0.0)),
+                "duration": float(getattr(item, "duration", 0.0)),
+            })
+    return out
+
+
 def _fetch_raw_transcript(video_id: str) -> List[Dict[str, Any]]:
-    """Support both youtube-transcript-api v0.6.x and v1.x interfaces."""
+    """Fetch transcript supporting v0.6/v1.x APIs with auto-generated & translated caption fallbacks."""
+    preferred_langs = ["en", "en-US", "en-GB", "hi", "hi-IN"]
     try:
+        # Direct fast path
         if hasattr(YouTubeTranscriptApi, "get_transcript"):
-            return YouTubeTranscriptApi.get_transcript(video_id, languages=["en", "en-US", "en-GB", "hi"])
+            try:
+                return _normalize_segments(YouTubeTranscriptApi.get_transcript(video_id, languages=preferred_langs))
+            except NoTranscriptFound:
+                pass
+            if hasattr(YouTubeTranscriptApi, "list_transcripts"):
+                transcript_list = YouTubeTranscriptApi.list_transcripts(video_id)
+                for finder in ("find_manually_created_transcript", "find_generated_transcript"):
+                    if hasattr(transcript_list, finder):
+                        try:
+                            tr = getattr(transcript_list, finder)(preferred_langs)
+                            return _normalize_segments(tr.fetch())
+                        except Exception:
+                            continue
+                for tr in transcript_list:
+                    try:
+                        if getattr(tr, "is_translatable", False) and tr.language_code not in preferred_langs:
+                            return _normalize_segments(tr.translate("en").fetch())
+                        return _normalize_segments(tr.fetch())
+                    except Exception:
+                        continue
+                raise NoTranscriptFound(video_id, preferred_langs, None)
+
         api = YouTubeTranscriptApi()
-        fetched = api.fetch(video_id, languages=["en", "en-US", "en-GB", "hi"])
-        return [
-            {"text": getattr(s, "text", ""), "start": getattr(s, "start", 0.0), "duration": getattr(s, "duration", 0.0)}
-            for s in fetched
-        ]
+        try:
+            return _normalize_segments(api.fetch(video_id, languages=preferred_langs))
+        except NoTranscriptFound:
+            if hasattr(api, "list"):
+                transcript_list = api.list(video_id)
+                for tr in transcript_list:
+                    try:
+                        if getattr(tr, "is_translatable", False) and tr.language_code not in preferred_langs:
+                            return _normalize_segments(tr.translate("en").fetch())
+                        return _normalize_segments(tr.fetch())
+                    except Exception:
+                        continue
+            raise
     except (TranscriptsDisabled, NoTranscriptFound) as exc:
         raise YouTubeTranscriptError(
             "This YouTube video does not have usable captions/transcripts enabled."

@@ -17,7 +17,7 @@ class LoginRequest(BaseModel):
 
 
 class UserResponse(BaseModel):
-    id: int
+    id: str
     name: str
     email: str
     role: str
@@ -85,6 +85,7 @@ class SyllabusCreateRequest(BaseModel):
     start_date: Optional[date] = None
     default_difficulty: str = Field("medium", pattern="^(easy|medium|hard)$")
     subjects: Optional[List[ManualSubjectInput]] = None
+    rest_weekdays: List[int] = Field(default_factory=list)  # 0=Mon .. 6=Sun
 
 
 class ScheduleUpdateRequest(BaseModel):
@@ -187,7 +188,8 @@ class FlashcardsGenerateRequest(BaseModel):
 
 
 class FlashcardStatusRequest(BaseModel):
-    status: str = Field(..., pattern="^(new|known|need_revision)$")
+    status: Optional[str] = Field(None, pattern="^(new|known|need_revision)$")
+    quality: Optional[int] = Field(None, ge=0, le=5)  # SM-2 quality 0-5 (0/2=Again, 3=Hard, 4=Good, 5=Easy)
 
 
 class StudySessionLogRequest(BaseModel):
@@ -195,4 +197,12 @@ class StudySessionLogRequest(BaseModel):
     topic_title: str = Field("", max_length=255)
     duration_minutes: int = Field(..., ge=1, le=720)
     session_date: Optional[date] = None
-    activity_type: str = Field("study", pattern="^(study|revision|quiz|notes)$")
+    activity_type: str = Field("study", pattern="^(study|revision|quiz|notes|pomodoro)$")
+
+
+class StudySessionUpdateRequest(BaseModel):
+    subject_name: Optional[str] = Field(None, max_length=200)
+    topic_title: Optional[str] = Field(None, max_length=255)
+    duration_minutes: Optional[int] = Field(None, ge=1, le=720)
+    session_date: Optional[date] = None
+    activity_type: Optional[str] = Field(None, pattern="^(study|revision|quiz|notes|pomodoro)$")

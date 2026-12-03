@@ -86,15 +86,22 @@ export default function FlashcardsPage() {
   };
 
   const visibleCards =
-    filterStatus === "all" ? cards : cards.filter((c) => c.status === filterStatus);
+    filterStatus === "all"
+      ? cards
+      : filterStatus === "due"
+      ? cards.filter((c) => c.is_due !== false && c.status !== "known")
+      : cards.filter((c) => c.status === filterStatus);
 
   const current = visibleCards[index] || visibleCards[0] || null;
 
-  const markStatus = async (status: "known" | "need_revision") => {
+  const reviewCard = async (opts: { status?: "known" | "need_revision"; quality?: number; label: string }) => {
     if (!current) return;
     try {
-      await api.patch(`/api/flashcards/${current.id}`, { status });
-      toast(status === "known" ? "Marked as Known!" : "Marked for Revision.", "success");
+      await api.patch(`/api/flashcards/${current.id}`, {
+        ...(opts.status ? { status: opts.status } : {}),
+        ...(opts.quality !== undefined ? { quality: opts.quality } : {}),
+      });
+      toast(opts.label, "success");
       await loadCards();
       setFlipped(false);
       if (index < visibleCards.length - 1) setIndex((i) => i + 1);
@@ -122,6 +129,7 @@ export default function FlashcardsPage() {
 
   const knownCount = cards.filter((c) => c.status === "known").length;
   const revCount = cards.filter((c) => c.status === "need_revision").length;
+  const dueCount = cards.filter((c) => c.is_due !== false && c.status !== "known").length;
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
@@ -180,6 +188,7 @@ export default function FlashcardsPage() {
             {(
               [
                 ["all", `All (${cards.length})`],
+                ["due", `Due (${dueCount})`],
                 ["new", "New"],
                 ["known", `Known (${knownCount})`],
                 ["need_revision", `Revision (${revCount})`],
@@ -257,7 +266,9 @@ export default function FlashcardsPage() {
                 <Card className="backface-hidden rotate-y-180 absolute inset-0 flex flex-col justify-between border-primary/35 bg-primary/5 p-8">
                   <div className="flex items-center justify-between">
                     <Badge variant="success">Answer / Explanation</Badge>
-                    <span className="text-xs text-muted-foreground">Reviewed {current.review_count}x</span>
+                    <span className="text-xs text-muted-foreground">
+                      Reviewed {current.review_count}x · Interval {current.interval_days || 0}d · EF {(current.ease_factor || 2.5).toFixed(2)}
+                    </span>
                   </div>
                   <div className="text-center">
                     <p className="text-base leading-relaxed">{current.back}</p>
@@ -290,12 +301,33 @@ export default function FlashcardsPage() {
                 </Button>
               </div>
 
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => markStatus("need_revision")}>
-                  <RotateCcw className="h-4 w-4 text-[#B4761E]" /> Need Revision
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => reviewCard({ quality: 2, label: "SM-2: Again (review tomorrow)" })}
+                >
+                  <RotateCcw className="h-3.5 w-3.5 text-[#C04A44]" /> Again (1d)
                 </Button>
-                <Button onClick={() => markStatus("known")}>
-                  <CheckCircle2 className="h-4 w-4" /> Mark as Known
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => reviewCard({ quality: 3, label: "SM-2: Hard scheduled" })}
+                >
+                  Hard
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => reviewCard({ quality: 4, label: "SM-2: Good — scheduled!" })}
+                >
+                  Good
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={() => reviewCard({ quality: 5, label: "SM-2: Easy — interval extended!" })}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Easy
                 </Button>
               </div>
             </div>

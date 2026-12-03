@@ -25,6 +25,7 @@ import {
   Textarea,
   useToast,
 } from "@/components/ui/primitives";
+import { FlowchartSvg, MindMapSvg } from "@/components/ui/DiagramSvg";
 import { cn } from "@/lib/utils";
 
 function highlightText(text: string, keywords: string[], enabled: boolean) {
@@ -509,6 +510,91 @@ export default function NotesStudioPage() {
                     />
                   </div>
                 ))}
+                <div className="space-y-2 rounded-xl border border-border p-3.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold">Formulas & Relations</label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setEditDraft({
+                          ...editDraft,
+                          formulas: [...(editDraft.formulas || []), { name: "New Formula", formula: "y = f(x)" }],
+                        })
+                      }
+                    >
+                      + Add Formula
+                    </Button>
+                  </div>
+                  {(editDraft.formulas || []).map((fm, fIdx) => (
+                    <div key={fIdx} className="grid gap-2 sm:grid-cols-2">
+                      <Input
+                        placeholder="Formula name"
+                        value={fm.name}
+                        onChange={(e) => {
+                          const next = { ...editDraft, formulas: [...(editDraft.formulas || [])] };
+                          next.formulas[fIdx] = { ...fm, name: e.target.value };
+                          setEditDraft(next);
+                        }}
+                      />
+                      <Input
+                        placeholder="Expression"
+                        value={fm.formula}
+                        onChange={(e) => {
+                          const next = { ...editDraft, formulas: [...(editDraft.formulas || [])] };
+                          next.formulas[fIdx] = { ...fm, formula: e.target.value };
+                          setEditDraft(next);
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-2 rounded-xl border border-border p-3.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold">Important Exam Questions</label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setEditDraft({
+                          ...editDraft,
+                          exam_questions: [
+                            ...(editDraft.exam_questions || []),
+                            { question: "Explain the core principle with an example.", hint: "Focus on definition + steps." },
+                          ],
+                        })
+                      }
+                    >
+                      + Add Question
+                    </Button>
+                  </div>
+                  {(editDraft.exam_questions || []).map((eq, qIdx) => (
+                    <div key={qIdx} className="grid gap-2 sm:grid-cols-2">
+                      <Input
+                        placeholder="Question"
+                        value={eq.question}
+                        onChange={(e) => {
+                          const next = { ...editDraft, exam_questions: [...(editDraft.exam_questions || [])] };
+                          next.exam_questions[qIdx] = { ...eq, question: e.target.value };
+                          setEditDraft(next);
+                        }}
+                      />
+                      <Input
+                        placeholder="Hint"
+                        value={eq.hint}
+                        onChange={(e) => {
+                          const next = { ...editDraft, exam_questions: [...(editDraft.exam_questions || [])] };
+                          next.exam_questions[qIdx] = { ...eq, hint: e.target.value };
+                          setEditDraft(next);
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+
                 <div>
                   <label className="mb-1 block text-xs font-medium">Quick Exam Recap</label>
                   <Input
@@ -613,76 +699,35 @@ export default function NotesStudioPage() {
                     </div>
                   )}
 
-                  {/* Labelled Concept Diagrams */}
+                  {/* Labelled Concept Diagrams (SVG) */}
                   {sc.diagrams?.length > 0 && (
                     <div className="space-y-3">
                       {sc.diagrams.map((diag, dIdx) => (
-                        <div key={dIdx} className="rounded-2xl border-2 border-indigo-400/50 bg-white/80 p-4">
-                          <div className="mb-1 font-hand-heading text-2xl font-bold text-indigo-900">
-                            {diag.title || "Concept Diagram"}
-                          </div>
-                          {diag.caption && (
-                            <p className="mb-3 text-xs text-slate-600">{diag.caption}</p>
-                          )}
-                          <div className="flex flex-wrap items-center gap-2">
-                            {(diag.nodes || []).map((lbl, nIdx) => (
-                              <React.Fragment key={nIdx}>
-                                <div className="rounded-xl border border-indigo-400 bg-indigo-50 px-3 py-1.5 text-sm font-semibold text-indigo-950">
-                                  {lbl}
-                                </div>
-                                {nIdx < (diag.nodes?.length || 0) - 1 && (
-                                  <span className="text-lg font-bold text-indigo-500">→</span>
-                                )}
-                              </React.Fragment>
-                            ))}
-                          </div>
-                        </div>
+                        <FlowchartSvg
+                          key={dIdx}
+                          title={diag.title || "Concept Diagram"}
+                          caption={diag.caption}
+                          nodes={diag.nodes}
+                          mermaid={diag.mermaid}
+                          accent="#4f46e5"
+                        />
                       ))}
                     </div>
                   )}
 
-                  {/* Hand-Drawn Style Flowchart */}
+                  {/* Hand-Drawn Style Flowchart (SVG) */}
                   {sc.flowchart && sc.flowchart.nodes?.length > 0 && (
-                    <div className="rounded-2xl border-2 border-blue-400/50 bg-white/80 p-4">
-                      <div className="mb-3 flex items-center gap-2 font-hand-heading text-2xl font-bold">
-                        <GitBranch className="h-5 w-5 text-blue-600" />
-                        {sc.flowchart.title || "Process Flowchart"}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {sc.flowchart.nodes.map((node, idx) => (
-                          <React.Fragment key={node.id || idx}>
-                            <div className="rounded-xl border-2 border-blue-500/70 bg-blue-50 px-3.5 py-2 text-sm font-semibold shadow-sm">
-                              {node.label}
-                            </div>
-                            {idx < sc.flowchart!.nodes.length - 1 && (
-                              <span className="text-xl font-bold text-blue-600">➔</span>
-                            )}
-                          </React.Fragment>
-                        ))}
-                      </div>
-                    </div>
+                    <FlowchartSvg
+                      title={sc.flowchart.title || "Process Flowchart"}
+                      nodes={sc.flowchart.nodes}
+                      mermaid={sc.flowchart.mermaid}
+                      accent="#2563eb"
+                    />
                   )}
 
-                  {/* Visual Mind Map */}
+                  {/* Visual Mind Map (SVG) */}
                   {sc.mindmap && sc.mindmap.branches?.length > 0 && (
-                    <div className="rounded-2xl border-2 border-amber-400/60 bg-amber-50/60 p-4">
-                      <div className="mb-3 flex items-center gap-2 font-hand-heading text-2xl font-bold text-amber-950">
-                        <Network className="h-5 w-5 text-amber-700" />
-                        Mind Map: {sc.mindmap.center}
-                      </div>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        {sc.mindmap.branches.map((br, bIdx) => (
-                          <div key={bIdx} className="rounded-xl border border-amber-400/50 bg-white/80 p-3">
-                            <div className="font-bold text-amber-900">↳ {br.branch}</div>
-                            <ul className="mt-1 space-y-0.5 pl-4 text-sm text-slate-700">
-                              {br.leaves.map((lf, lIdx) => (
-                                <li key={lIdx}>• {lf}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                    <MindMapSvg center={sc.mindmap.center} branches={sc.mindmap.branches} />
                   )}
 
                   {/* Important Exam Questions */}

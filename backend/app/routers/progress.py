@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -16,7 +16,7 @@ from app.models import (
     Unit,
     User,
 )
-from app.schemas import StudySessionLogRequest
+from app.schemas import StudySessionLogRequest, StudySessionUpdateRequest
 from app.security import get_current_user, sanitize_text
 
 router = APIRouter(prefix="/api/progress", tags=["Progress Tracker"])
@@ -197,3 +197,59 @@ def log_study_session(
             "activity_type": sess.activity_type,
         }
     }
+
+
+@router.patch("/session/{session_id}")
+def update_study_session(
+    session_id: int,
+    payload: StudySessionUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    sess = (
+        db.query(StudySession)
+        .filter(StudySession.id == session_id, StudySession.user_id == current_user.id)
+        .first()
+    )
+    if not sess:
+        raise HTTPException(status_code=404, detail="Study session not found.")
+    if payload.subject_name is not None:
+        sess.subject_name = sanitize_text(payload.subject_name, 200) or sess.subject_name
+    if payload.topic_title is not None:
+        sess.topic_title = sanitize_text(payload.topic_title, 255)
+    if payload.duration_minutes is not None:
+        sess.duration_minutes = payload.duration_minutes
+    if payload.session_date is not None:
+        sess.session_date = payload.session_date
+    if payload.activity_type is not None:
+        sess.activity_type = payload.activity_type
+    db.commit()
+    db.refresh(sess)
+    return {
+        "session": {
+            "id": sess.id,
+            "subject_name": sess.subject_name,
+            "topic_title": sess.topic_title,
+            "duration_minutes": sess.duration_minutes,
+            "session_date": sess.session_date.isoformat(),
+            "activity_type": sess.activity_type,
+        }
+    }
+
+
+@router.delete("/session/{session_id}")
+def delete_study_session(
+    session_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    sess = (
+        db.query(StudySession)
+        .filter(StudySession.id == session_id, StudySession.user_id == current_user.id)
+        .first()
+    )
+    if not sess:
+        raise HTTPException(status_code=404, detail="Study session not found.")
+    db.delete(sess)
+    db.commit()
+    return {"deleted": True, "id": session_id}

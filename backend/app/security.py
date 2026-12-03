@@ -1,5 +1,6 @@
-"""Security utilities: password hashing, JWT tokens, file validation, and sanitization."""
+"""Security utilities: password hashing, Fernet secret encryption, UUID JWT auth, RLS binding, and sanitization."""
 
+import base64
 import hashlib
 import hmac
 import html
@@ -16,14 +17,92 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import get_db
+from app.database import get_db, set_rls_user_context
 from app.models import User
+
+try:
+    from cryptography.fernet import Fernet, InvalidToken as FernetInvalidToken
+    HAS_FERNET = True
+except ImportError:
+    Fernet = None  # type: ignore
+    FernetInvalidToken = Exception  # type: ignore
+    HAS_FERNET = False
 
 settings = get_settings()
 bearer_scheme = HTTPBearer(auto_error=False)
 
 ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md"}
 ALLOWED_MIME_PREFIXES = ("application/pdf", "text/plain", "text/markdown", "application/octet-stream")
+
+
+def _derive_key_bytes() -> bytes:
+    raw = (settings.ENCRYPTION_KEY or settings.JWT_SECRET_KEY).encode("utf-8")
+    return hashlib.sha256(raw).digest()
+
+
+def encrypt_secret(plaintext: str) -> str:
+    """Encrypt API keys before DB persistence using Fernet (or authenticated HMAC-SHA256 fallback)."""
+    clean = (plaintext or "").strip()
+    if not clean:
+        return ""
+    if clean.startswith(("enc::", "enc_v1::")):
+        return clean
+
+    key_bytes = _derive_key_bytes()
+    if HAS_FERNET and Fernet is not None:
+        fernet_key = base64.urlsafe_b64encode(key_bytes)
+        token = Fernet(fernet_key).encrypt(clean.encode("utf-8")).decode("utf-8")
+        return f"enc::{token}"
+
+    nonce = secrets.token_bytes(16)
+    data = clean.encode("utf-8")
+    stream = bytearray()
+    counter = 0
+    while len(stream) < len(data):
+        block = hmac.new(key_bytes, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest()
+        stream.extend(block)
+        counter += 1
+    cipher = bytes(b ^ k for b, k in zip(data, stream))
+    mac = hmac.new(key_bytes, nonce + cipher, hashlib.sha256).hexdigest()
+    return f"enc_v1::{nonce.hex()}${mac}${cipher.hex()}"
+
+
+def decrypt_secret(stored_value: str) -> str:
+    """Decrypt encrypted secret; gracefully returns plaintext for legacy pre-encryption rows."""
+    val = (stored_value or "").strip()
+    if not val:
+        return ""
+
+    key_bytes = _derive_key_bytes()
+    if val.startswith("enc::"):
+        token = val[5:]
+        if HAS_FERNET and Fernet is not None:
+            try:
+                fernet_key = base64.urlsafe_b64encode(key_bytes)
+                return Fernet(fernet_key).decrypt(token.encode("utf-8")).decode("utf-8")
+            except FernetInvalidToken:
+                return ""
+        return ""
+
+    if val.startswith("enc_v1::"):
+        try:
+            nonce_hex, mac_hex, cipher_hex = val[8:].split("$", 2)
+            nonce = bytes.fromhex(nonce_hex)
+            cipher = bytes.fromhex(cipher_hex)
+            expected = hmac.new(key_bytes, nonce + cipher, hashlib.sha256).hexdigest()
+            if not hmac.compare_digest(mac_hex, expected):
+                return ""
+            stream = bytearray()
+            counter = 0
+            while len(stream) < len(cipher):
+                block = hmac.new(key_bytes, nonce + counter.to_bytes(4, "big"), hashlib.sha256).digest()
+                stream.extend(block)
+                counter += 1
+            return bytes(b ^ k for b, k in zip(cipher, stream)).decode("utf-8")
+        except Exception:
+            return ""
+
+    return val
 
 
 def hash_password(password: str) -> str:
@@ -43,7 +122,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
         return False
 
 
-def create_access_token(user_id: int, email: str) -> str:
+def create_access_token(user_id: str, email: str) -> str:
     now = datetime.now(timezone.utc)
     expire = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     payload = {
@@ -56,15 +135,26 @@ def create_access_token(user_id: int, email: str) -> str:
 
 
 def decode_access_token(token: str) -> Optional[dict]:
-    try:
-        return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
-    except jwt.PyJWTError:
-        return None
+    secrets_to_try = [settings.JWT_SECRET_KEY]
+    if settings.SUPABASE_JWT_SECRET.strip():
+        secrets_to_try.append(settings.SUPABASE_JWT_SECRET.strip())
+
+    for sec in secrets_to_try:
+        try:
+            return jwt.decode(
+                token,
+                sec,
+                algorithms=[settings.JWT_ALGORITHM],
+                options={"verify_aud": False},
+            )
+        except jwt.PyJWTError:
+            continue
+    return None
 
 
 def get_or_create_default_user(db: Session) -> User:
-    """Return the active default student account for frictionless first-run UX."""
-    user = db.query(User).order_by(User.id.asc()).first()
+    """Return or create the local demo student account when ALLOW_DEMO_GUEST=true."""
+    user = db.query(User).filter(User.email == "student@aistudyassistant.local").first()
     if user:
         return user
     from app.models import UserSetting
@@ -94,14 +184,26 @@ def get_current_user(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or expired authentication token.",
             )
-        user = db.query(User).filter(User.id == int(payload["sub"])).first()
+        user_uuid = str(payload["sub"])
+        user = db.query(User).filter(User.id == user_uuid).first()
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="User account not found.",
             )
+        set_rls_user_context(db, str(user.id))
         return user
-    return get_or_create_default_user(db)
+
+    allow_demo = os.getenv("ALLOW_DEMO_GUEST", str(settings.ALLOW_DEMO_GUEST)).strip().lower() in ("1", "true", "yes")
+    if allow_demo and not settings.is_production:
+        user = get_or_create_default_user(db)
+        set_rls_user_context(db, str(user.id))
+        return user
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required. Please log in with a valid Bearer token.",
+    )
 
 
 def sanitize_text(value: str, max_length: int = 20000) -> str:

@@ -1,8 +1,9 @@
-"""Comprehensive integration and unit tests covering all mandatory AI Study Assistant workflows."""
+"""Comprehensive integration and unit tests covering all AI Study Assistant workflows & UUID isolation."""
 
 import io
 import os
 import sys
+import uuid
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -17,16 +18,19 @@ from reportlab.pdfgen import canvas as rl_canvas
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
-# Use isolated test SQLite database
+# Use isolated test SQLite database with strict 401 auth enabled
 TEST_DB = BACKEND_DIR / "storage" / "test_study_assistant.db"
 if TEST_DB.exists():
     TEST_DB.unlink()
 os.environ["DATABASE_URL"] = f"sqlite:///{TEST_DB}"
+os.environ["ALLOW_DEMO_GUEST"] = "false"
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["GROQ_API_KEY"] = ""
 
 from app.main import app  # noqa: E402
-from app.database import init_db  # noqa: E402
+from app.database import SessionLocal, init_db  # noqa: E402
+from app.models import UserSetting  # noqa: E402
+from app.security import decrypt_secret  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -36,6 +40,24 @@ def client():
         yield c
     if TEST_DB.exists():
         TEST_DB.unlink()
+
+
+@pytest.fixture(scope="module")
+def alice_headers(client: TestClient):
+    reg = client.post(
+        "/api/auth/register",
+        json={"name": "Alice Student", "email": "alice@study.local", "password": "AlicePassword123!"},
+    )
+    assert reg.status_code == 201
+    data = reg.json()
+    # Verify cryptographic UUID v4 issued
+    parsed_uuid = uuid.UUID(data["user"]["id"])
+    assert parsed_uuid.version == 4
+    return {"Authorization": f"Bearer {data['access_token']}", "user_id": data["user"]["id"]}
+
+
+def _auth(headers: dict) -> dict:
+    return {"Authorization": headers["Authorization"]}
 
 
 def _make_normal_pdf_bytes() -> bytes:
@@ -81,19 +103,24 @@ def _make_scanned_pdf_bytes() -> bytes:
     return pdf_bytes
 
 
-def test_01_health_and_missing_api_keys_graceful(client: TestClient):
+def test_01_health_and_strict_401_guard(client: TestClient):
     resp = client.get("/api/health")
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "healthy"
     assert data["ai_provider"]["effective_provider"] == "local_fallback"
 
+    # Strict 401 when unauthenticated
+    unauth = client.get("/api/dashboard")
+    assert unauth.status_code == 401
 
-def test_02_upload_normal_pdf_and_ocr_scanned_pdf(client: TestClient):
-    # Test Case 1: Normal PDF
+
+def test_02_upload_normal_pdf_and_ocr_scanned_pdf(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
     normal_bytes = _make_normal_pdf_bytes()
     r1 = client.post(
         "/api/documents/upload",
+        headers=hdr,
         data={"subject": "Operating Systems"},
         files={"files": ("os_scheduling.pdf", normal_bytes, "application/pdf")},
     )
@@ -103,11 +130,12 @@ def test_02_upload_normal_pdf_and_ocr_scanned_pdf(client: TestClient):
     assert doc1["page_count"] == 2
     assert doc1["ocr_used"] is False
     assert doc1["chunk_count"] >= 2
+    assert doc1["storage_key"].startswith(f"{alice_headers['user_id']}/uploads/")
 
-    # Test Case 2: Scanned PDF (OCR)
     scanned_bytes = _make_scanned_pdf_bytes()
     r2 = client.post(
         "/api/documents/upload",
+        headers=hdr,
         data={"subject": "Physics"},
         files={"files": ("thermo_scan.pdf", scanned_bytes, "application/pdf")},
     )
@@ -115,17 +143,20 @@ def test_02_upload_normal_pdf_and_ocr_scanned_pdf(client: TestClient):
     doc2 = r2.json()["uploaded"][0]
     assert doc2["ocr_used"] is True
     assert doc2["source_type"] == "scanned_pdf"
-    detail = client.get(f"/api/documents/{doc2['id']}").json()
+    detail = client.get(f"/api/documents/{doc2['id']}", headers=hdr).json()
     assert "THERMODYNAMICS" in detail["extracted_text"].upper() or "ENTROPY" in detail["extracted_text"].upper()
 
 
-def test_03_youtube_transcript_and_invalid_url_error(client: TestClient):
-    # Test Case 3a: Invalid URL returns clear error
-    bad = client.post("/api/documents/youtube", json={"url": "https://example.com/not-youtube", "subject": "CS"})
+def test_03_youtube_transcript_and_invalid_url_error(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
+    bad = client.post(
+        "/api/documents/youtube",
+        headers=hdr,
+        json={"url": "https://example.com/not-youtube", "subject": "CS"},
+    )
     assert bad.status_code == 422
     assert "Invalid YouTube URL" in bad.json()["detail"]
 
-    # Test Case 3b: Valid YouTube video with transcript
     sample_transcript = [
         {"text": "Welcome to neural networks and gradient descent.", "start": 0.0, "duration": 4.0},
         {"text": "Backpropagation applies the chain rule across layers.", "start": 65.0, "duration": 5.0},
@@ -142,6 +173,7 @@ def test_03_youtube_transcript_and_invalid_url_error(client: TestClient):
     ):
         ok = client.post(
             "/api/documents/youtube",
+            headers=hdr,
             json={"url": "https://www.youtube.com/watch?v=7sB052Pz0sU", "subject": "Deep Learning"},
         )
         assert ok.status_code == 200
@@ -150,8 +182,8 @@ def test_03_youtube_transcript_and_invalid_url_error(client: TestClient):
         assert doc["page_count"] >= 2
 
 
-def test_04_syllabus_timeline_and_reschedule_missed_topics(client: TestClient):
-    # Test Case 4: Generate syllabus timeline
+def test_04_syllabus_timeline_and_reschedule_missed_topics(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
     start = date.today()
     exam = start + timedelta(days=14)
     syllabus_text = (
@@ -165,6 +197,7 @@ def test_04_syllabus_timeline_and_reschedule_missed_topics(client: TestClient):
     )
     resp = client.post(
         "/api/syllabus",
+        headers=hdr,
         json={
             "title": "OS Mid-Term Exam",
             "raw_text": syllabus_text,
@@ -180,35 +213,35 @@ def test_04_syllabus_timeline_and_reschedule_missed_topics(client: TestClient):
     assert 14.0 <= data["schedule_summary"]["revision_percentage"] <= 25.0
 
     syl_id = data["syllabus"]["id"]
-    sched = client.get(f"/api/schedule?syllabus_id={syl_id}").json()["items"]
+    sched = client.get(f"/api/schedule?syllabus_id={syl_id}", headers=hdr).json()["items"]
     assert len(sched) >= 4
     study_items = [s for s in sched if s["session_type"] == "study"]
     assert any(s["session_type"] in ("revision", "mock_test") for s in sched)
 
-    # Test Case 5: Mark a topic as missed in the past and auto-reschedule
     first_item = study_items[0]
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     upd = client.patch(
         f"/api/schedule/{first_item['id']}",
+        headers=hdr,
         json={"scheduled_date": yesterday, "status": "missed"},
     )
     assert upd.status_code == 200
 
-    resched = client.post("/api/schedule/reschedule", json={"syllabus_id": syl_id})
+    resched = client.post("/api/schedule/reschedule", headers=hdr, json={"syllabus_id": syl_id})
     assert resched.status_code == 200
     assert resched.json()["rescheduled_count"] >= 1
 
-    sched_after = client.get(f"/api/schedule?syllabus_id={syl_id}").json()["items"]
+    sched_after = client.get(f"/api/schedule?syllabus_id={syl_id}", headers=hdr).json()["items"]
     moved = next(i for i in sched_after if i["id"] == first_item["id"])
     assert moved["status"] == "pending"
     assert moved["scheduled_date"] >= date.today().isoformat()
 
 
-def test_05_handwritten_notes_all_modes_and_pdf_export(client: TestClient):
-    docs = client.get("/api/documents").json()["documents"]
+def test_05_handwritten_notes_all_modes_and_pdf_diagram_parity(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
+    docs = client.get("/api/documents", headers=hdr).json()["documents"]
     os_doc = next(d for d in docs if "os_scheduling" in d["filename"])
 
-    # Test Case 6 & 7: All three note modes + PDF export + Hinglish + Paper Styles
     for mode, paper, ink, lang in [
         ("diagram_theory", "ruled", "blue", "English"),
         ("theory_only", "grid", "black", "Hinglish"),
@@ -216,6 +249,7 @@ def test_05_handwritten_notes_all_modes_and_pdf_export(client: TestClient):
     ]:
         gen = client.post(
             "/api/notes/generate",
+            headers=hdr,
             json={
                 "document_id": os_doc["id"],
                 "note_mode": mode,
@@ -236,21 +270,23 @@ def test_05_handwritten_notes_all_modes_and_pdf_export(client: TestClient):
         note = gen.json()["note"]
         assert note["note_mode"] == mode
         assert note["has_pdf"] is True
+        assert note["storage_key"].startswith(f"{alice_headers['user_id']}/generated_pdfs/")
 
-        pdf_resp = client.get(f"/api/notes/{note['id']}/pdf")
+        pdf_resp = client.get(f"/api/notes/{note['id']}/pdf", headers=hdr)
         assert pdf_resp.status_code == 200
         assert pdf_resp.headers["content-type"] == "application/pdf"
         assert pdf_resp.content.startswith(b"%PDF")
         assert len(pdf_resp.content) > 2000
 
 
-def test_06_rag_qa_in_scope_and_out_of_scope(client: TestClient):
-    docs = client.get("/api/documents").json()["documents"]
+def test_06_rag_qa_in_scope_and_out_of_scope(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
+    docs = client.get("/api/documents", headers=hdr).json()["documents"]
     os_doc = next(d for d in docs if "os_scheduling" in d["filename"])
 
-    # Test Case 8: In-scope question from uploaded PDF
     q1 = client.post(
         "/api/chat/ask",
+        headers=hdr,
         json={
             "question": "What are the four Coffman conditions for deadlock and what is Round Robin?",
             "document_ids": [os_doc["id"]],
@@ -263,9 +299,9 @@ def test_06_rag_qa_in_scope_and_out_of_scope(client: TestClient):
     assert len(ans1["sources"]) >= 1
     assert any(s["document_id"] == os_doc["id"] for s in ans1["sources"])
 
-    # Test Case 9: Out-of-scope question refuses without fabricating
     q2 = client.post(
         "/api/chat/ask",
+        headers=hdr,
         json={
             "question": "What is the exact recipe for French chocolate croissant pastry?",
             "document_ids": [os_doc["id"]],
@@ -278,13 +314,14 @@ def test_06_rag_qa_in_scope_and_out_of_scope(client: TestClient):
     assert "does not contain sufficient information" in ans2["answer"].lower()
 
 
-def test_07_summarizer_quiz_flashcards_and_progress_persistence(client: TestClient):
-    docs = client.get("/api/documents").json()["documents"]
+def test_07_summarizer_quiz_flashcards_and_progress_persistence(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
+    docs = client.get("/api/documents", headers=hdr).json()["documents"]
     os_doc = next(d for d in docs if "os_scheduling" in d["filename"])
 
-    # Summarizer + PDF export
     sum_resp = client.post(
         "/api/summarizer/generate",
+        headers=hdr,
         json={"document_id": os_doc["id"], "mode": "formula_sheet"},
     )
     assert sum_resp.status_code == 200
@@ -293,14 +330,15 @@ def test_07_summarizer_quiz_flashcards_and_progress_persistence(client: TestClie
 
     pdf_sum = client.post(
         "/api/summarizer/export-pdf",
+        headers=hdr,
         json={"title": "OS Formula Sheet", "mode": "formula_sheet", "summary_text": summary_text},
     )
     assert pdf_sum.status_code == 200
     assert pdf_sum.content.startswith(b"%PDF")
 
-    # Test Case 10: Generate and attempt quiz
     qz_resp = client.post(
         "/api/quiz/generate",
+        headers=hdr,
         json={
             "document_id": os_doc["id"],
             "subject": "Operating Systems",
@@ -317,6 +355,7 @@ def test_07_summarizer_quiz_flashcards_and_progress_persistence(client: TestClie
     answers = {str(q["id"]): (q["options"][0] if q["options"] else "Deadlock") for q in quiz["questions"]}
     sub_resp = client.post(
         f"/api/quiz/{quiz['id']}/submit",
+        headers=hdr,
         json={"answers": answers, "time_taken_seconds": 95},
     )
     assert sub_resp.status_code == 200
@@ -324,71 +363,72 @@ def test_07_summarizer_quiz_flashcards_and_progress_persistence(client: TestClie
     assert attempt["total_questions"] == 4
     assert 0.0 <= attempt["percentage"] <= 100.0
 
-    # Test Case 11: Generate & update flashcards
     fc_resp = client.post(
         "/api/flashcards/generate",
+        headers=hdr,
         json={"document_id": os_doc["id"], "subject": "Operating Systems", "topic": "Scheduling", "count": 4},
     )
     assert fc_resp.status_code == 200
     cards = fc_resp.json()["flashcards"]
     assert len(cards) == 4
-    patch_fc = client.patch(f"/api/flashcards/{cards[0]['id']}", json={"status": "known"})
+    patch_fc = client.patch(f"/api/flashcards/{cards[0]['id']}", headers=hdr, json={"quality": 5})
     assert patch_fc.status_code == 200
     assert patch_fc.json()["flashcard"]["status"] == "known"
+    assert patch_fc.json()["flashcard"]["interval_days"] >= 1
 
-    # Test Case 12 & 13: Log study session and verify dashboard + progress persistence
     sess_resp = client.post(
         "/api/progress/session",
+        headers=hdr,
         json={"subject_name": "Operating Systems", "topic_title": "Deadlock Avoidance", "duration_minutes": 50, "activity_type": "study"},
     )
     assert sess_resp.status_code == 200
 
-    prog = client.get("/api/progress").json()
+    prog = client.get("/api/progress", headers=hdr).json()
     assert prog["summary"]["total_study_minutes"] >= 50
     assert len(prog["quiz_history"]) >= 1
 
-    dash = client.get("/api/dashboard").json()
+    dash = client.get("/api/dashboard", headers=hdr).json()
     assert dash["kpis"]["total_documents"] >= 3
     assert dash["kpis"]["total_notes"] >= 3
     assert dash["kpis"]["total_flashcards"] >= 4
     assert dash["kpis"]["total_quizzes_taken"] >= 1
 
 
-def test_08_auth_and_settings_update(client: TestClient):
-    # Settings update
-    upd = client.put("/api/settings", json={"ai_provider": "groq", "daily_study_goal_hours": 4.5})
+def test_08_auth_and_encrypted_settings_update(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
+    upd = client.put("/api/settings", headers=hdr, json={"ai_provider": "groq", "daily_study_goal_hours": 4.5})
     assert upd.status_code == 200
     assert upd.json()["ai_provider"] == "groq"
     assert upd.json()["daily_study_goal_hours"] == 4.5
 
-    # Auth register & login
-    reg = client.post(
-        "/api/auth/register",
-        json={"name": "Priya Sharma", "email": "priya@college.edu", "password": "SecurePassword99"},
-    )
-    assert reg.status_code == 201
-    token = reg.json()["access_token"]
-    me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
-    assert me.status_code == 200
-    assert me.json()["email"] == "priya@college.edu"
-
-    # Custom API key set & clear
-    auth_hdr = {"Authorization": f"Bearer {token}"}
-    set_key = client.put("/api/settings", headers=auth_hdr, json={"custom_gemini_key": "test-key-123"})
+    set_key = client.put("/api/settings", headers=hdr, json={"custom_gemini_key": "AIza-secret-key-999"})
     assert set_key.status_code == 200
     assert set_key.json()["has_gemini_key"] is True
-    clr_key = client.put("/api/settings", headers=auth_hdr, json={"clear_gemini_key": True})
+
+    # Verify DB stores encrypted ciphertext (not plaintext) and decrypts properly
+    db = SessionLocal()
+    try:
+        us = db.query(UserSetting).filter(UserSetting.user_id == alice_headers["user_id"]).first()
+        assert us is not None
+        assert us.custom_gemini_key.startswith(("enc::", "enc_v1::"))
+        assert "AIza-secret-key-999" not in us.custom_gemini_key
+        assert decrypt_secret(us.custom_gemini_key) == "AIza-secret-key-999"
+    finally:
+        db.close()
+
+    clr_key = client.put("/api/settings", headers=hdr, json={"clear_gemini_key": True})
     assert clr_key.status_code == 200
     assert clr_key.json()["has_gemini_key"] is False
 
 
-def test_09_streaming_rag_and_notes_edit_regenerate(client: TestClient):
-    docs = client.get("/api/documents").json()["documents"]
+def test_09_streaming_rag_and_notes_edit_regenerate(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
+    docs = client.get("/api/documents", headers=hdr).json()["documents"]
     os_doc = next(d for d in docs if "os_scheduling" in d["filename"])
 
-    # Streaming SSE RAG endpoint
     stream_resp = client.post(
         "/api/chat/ask",
+        headers=hdr,
         json={
             "question": "Explain Banker's Algorithm and Coffman conditions.",
             "document_ids": [os_doc["id"]],
@@ -399,13 +439,13 @@ def test_09_streaming_rag_and_notes_edit_regenerate(client: TestClient):
     assert "text/event-stream" in stream_resp.headers["content-type"]
     assert '"done": true' in stream_resp.text.lower()
 
-    # Notes edit and regenerate
-    notes = client.get("/api/notes").json()["notes"]
+    notes = client.get("/api/notes", headers=hdr).json()["notes"]
     target_note = notes[0]
     sc = target_note["structured_content"]
     sc["quick_recap"] = "Updated quick recap for exam."
     upd = client.put(
         f"/api/notes/{target_note['id']}",
+        headers=hdr,
         json={"title": "Edited OS Notes", "structured_content": sc},
     )
     assert upd.status_code == 200
@@ -413,12 +453,96 @@ def test_09_streaming_rag_and_notes_edit_regenerate(client: TestClient):
 
     regen = client.post(
         f"/api/notes/{target_note['id']}/regenerate",
+        headers=hdr,
         json={"note_mode": "theory_only", "detail_level": "short", "language": "English"},
     )
     assert regen.status_code == 200
     assert regen.json()["note"]["note_mode"] == "theory_only"
 
-    # Document rename
-    ren = client.patch(f"/api/documents/{os_doc['id']}", json={"title": "OS Scheduling Renamed"})
+    ren = client.patch(f"/api/documents/{os_doc['id']}", headers=hdr, json={"title": "OS Scheduling Renamed"})
     assert ren.status_code == 200
     assert ren.json()["document"]["title"] == "OS Scheduling Renamed"
+
+
+def test_10_cross_tenant_uuid_isolation(client: TestClient, alice_headers: dict):
+    # Register a second distinct student Bob (new UUID)
+    bob_reg = client.post(
+        "/api/auth/register",
+        json={"name": "Bob Student", "email": "bob@study.local", "password": "BobPassword123!"},
+    )
+    assert bob_reg.status_code == 201
+    bob_data = bob_reg.json()
+    assert bob_data["user"]["id"] != alice_headers["user_id"]
+    bob_hdr = {"Authorization": f"Bearer {bob_data['access_token']}"}
+    alice_hdr = _auth(alice_headers)
+
+    # Bob has zero documents, notes, syllabi, quizzes, flashcards
+    assert client.get("/api/documents", headers=bob_hdr).json()["documents"] == []
+    assert client.get("/api/notes", headers=bob_hdr).json()["notes"] == []
+    assert client.get("/api/flashcards", headers=bob_hdr).json()["flashcards"] == []
+
+    # Alice's document & note cannot be read or deleted by Bob
+    alice_docs = client.get("/api/documents", headers=alice_hdr).json()["documents"]
+    alice_doc_id = alice_docs[0]["id"]
+    assert client.get(f"/api/documents/{alice_doc_id}", headers=bob_hdr).status_code == 404
+    assert client.delete(f"/api/documents/{alice_doc_id}", headers=bob_hdr).status_code == 404
+
+    alice_notes = client.get("/api/notes", headers=alice_hdr).json()["notes"]
+    alice_note_id = alice_notes[0]["id"]
+    assert client.get(f"/api/notes/{alice_note_id}/pdf", headers=bob_hdr).status_code == 404
+
+    # Bob's RAG chat cannot see Alice's document chunks
+    rag_bob = client.post(
+        "/api/chat/ask",
+        headers=bob_hdr,
+        json={"question": "What are the four Coffman conditions for deadlock?", "document_ids": [alice_doc_id]},
+    )
+    assert rag_bob.status_code == 200
+    assert rag_bob.json()["grounded"] is False
+
+
+def test_11_multi_subject_planner_rest_days_and_session_crud(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
+    start = date.today()
+    exam = start + timedelta(days=10)
+    resp = client.post(
+        "/api/syllabus",
+        headers=hdr,
+        json={
+            "title": "Multi-Subject Finals",
+            "exam_date": exam.isoformat(),
+            "daily_hours": 3.0,
+            "start_date": start.isoformat(),
+            "rest_weekdays": [6],  # Sunday rest
+            "subjects": [
+                {
+                    "name": "Algorithms",
+                    "units": [{"title": "Unit 1: Graphs", "topics": [{"title": "Dijkstra", "difficulty": "hard"}]}],
+                },
+                {
+                    "name": "DBMS",
+                    "units": [{"title": "Unit 1: SQL", "topics": [{"title": "Normalization", "difficulty": "medium"}]}],
+                },
+            ],
+        },
+    )
+    assert resp.status_code == 200
+    syl = resp.json()["syllabus"]
+    assert len(syl["subjects"]) == 2
+
+    # Study session log + edit + delete (Pomodoro activity_type)
+    logged = client.post(
+        "/api/progress/session",
+        headers=hdr,
+        json={"subject_name": "Algorithms", "topic_title": "Dijkstra", "duration_minutes": 25, "activity_type": "pomodoro"},
+    )
+    assert logged.status_code == 200
+    sid = logged.json()["session"]["id"]
+
+    edited = client.patch(f"/api/progress/session/{sid}", headers=hdr, json={"duration_minutes": 35})
+    assert edited.status_code == 200
+    assert edited.json()["session"]["duration_minutes"] == 35
+
+    deleted = client.delete(f"/api/progress/session/{sid}", headers=hdr)
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True

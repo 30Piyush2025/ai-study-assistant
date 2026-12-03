@@ -1,21 +1,34 @@
-"""SQLite + SQLAlchemy database engine and session management."""
+"""Database engine, session management, and Supabase PostgreSQL RLS context helpers."""
 
-from sqlalchemy import create_engine, event
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+import logging
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
-connect_args = {"check_same_thread": False} if settings.DATABASE_URL.startswith("sqlite") else {}
+
+def _normalize_database_url(raw_url: str) -> str:
+    url = (raw_url or "").strip()
+    if url.startswith("postgres://"):
+        url = "postgresql+psycopg://" + url[len("postgres://"):]
+    elif url.startswith("postgresql://") and "+psycopg" not in url and "+psycopg2" not in url:
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
+    return url
+
+
+DATABASE_URL = _normalize_database_url(settings.DATABASE_URL)
+connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 
 engine = create_engine(
-    settings.DATABASE_URL,
+    DATABASE_URL,
     connect_args=connect_args,
     pool_pre_ping=True,
 )
 
-if settings.DATABASE_URL.startswith("sqlite"):
+if DATABASE_URL.startswith("sqlite"):
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, _connection_record):
         cursor = dbapi_connection.cursor()
@@ -28,6 +41,21 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 class Base(DeclarativeBase):
     pass
+
+
+def set_rls_user_context(db: Session, user_uuid: str) -> None:
+    """Bind transaction-local auth.uid() claim for PostgreSQL Row-Level Security."""
+    if not user_uuid:
+        return
+    try:
+        dialect_name = db.bind.dialect.name if db.bind is not None else ""
+        if dialect_name == "postgresql":
+            db.execute(
+                text("SELECT set_config('request.jwt.claim.sub', :uid, true)"),
+                {"uid": str(user_uuid)},
+            )
+    except Exception as exc:
+        logger.debug("Skipping RLS context setup: %s", exc)
 
 
 def get_db():

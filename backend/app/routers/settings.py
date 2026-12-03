@@ -1,4 +1,4 @@
-"""Settings router for AI provider configuration, preferences, and user profile."""
+"""Settings router for AI provider configuration, encrypted API keys, preferences, and user profile."""
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
@@ -7,7 +7,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import User, UserSetting
 from app.schemas import SettingsResponse, SettingsUpdateRequest
-from app.security import get_current_user
+from app.security import decrypt_secret, encrypt_secret, get_current_user
 from app.services.ai_provider import AIProviderService
 
 router = APIRouter(prefix="/api/settings", tags=["Settings"])
@@ -26,13 +26,15 @@ def _ensure_settings(db: Session, user: User) -> UserSetting:
 
 def _serialize_settings(us: UserSetting) -> dict:
     ai = AIProviderService(us)
+    has_gem = bool(decrypt_secret(us.custom_gemini_key) or env_settings.GEMINI_API_KEY)
+    has_groq = bool(decrypt_secret(us.custom_groq_key) or env_settings.GROQ_API_KEY)
     return {
         **SettingsResponse(
             ai_provider=us.ai_provider,
             gemini_model=us.gemini_model,
             groq_model=us.groq_model,
-            has_gemini_key=bool(us.custom_gemini_key or env_settings.GEMINI_API_KEY),
-            has_groq_key=bool(us.custom_groq_key or env_settings.GROQ_API_KEY),
+            has_gemini_key=has_gem,
+            has_groq_key=has_groq,
             daily_study_goal_hours=us.daily_study_goal_hours,
             theme=us.theme,
             preferred_note_language=us.preferred_note_language,
@@ -64,7 +66,8 @@ def update_user_settings(
     clear_groq = data.pop("clear_groq_key", False)
     for key, val in data.items():
         if key in ("custom_gemini_key", "custom_groq_key") and val is not None:
-            setattr(us, key, val.strip())
+            cleaned = val.strip()
+            setattr(us, key, encrypt_secret(cleaned) if cleaned else "")
         elif val is not None:
             setattr(us, key, val)
     if clear_gemini:

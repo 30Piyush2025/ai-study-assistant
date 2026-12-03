@@ -207,6 +207,20 @@ def _draw_sketch_underline(c: Canvas, x: float, y: float, width: float, color: c
     c.restoreState()
 
 
+def _extract_mermaid_nodes(mermaid_src: str) -> List[Dict[str, str]]:
+    """Extract ordered node labels from simple Mermaid graph/flowchart syntax."""
+    if not mermaid_src:
+        return []
+    nodes: List[Dict[str, str]] = []
+    seen = set()
+    for match in re.finditer(r"([A-Za-z0-9_]+)\s*[\[\(\{]+([^\]\)\}]+)[\]\)\}]+", mermaid_src):
+        nid, lbl = match.group(1), match.group(2).strip()
+        if nid not in seen and lbl:
+            seen.add(nid)
+            nodes.append({"id": nid, "label": lbl})
+    return nodes
+
+
 def _draw_hand_flowchart(
     c: Canvas,
     x: float,
@@ -216,9 +230,17 @@ def _draw_hand_flowchart(
     ink: Dict[str, colors.Color],
     head_font: str,
     body_font: str,
+    caption: str = "",
+    mermaid_src: str = "",
 ) -> float:
-    """Draw a hand-sketched flowchart box with rounded nodes and directional arrows. Returns new y."""
-    box_h = 104
+    """Draw a hand-sketched vector flowchart box with rounded nodes and directional arrows. Returns new y."""
+    parsed_mermaid = _extract_mermaid_nodes(mermaid_src)
+    items = (nodes or parsed_mermaid)[:6] or [{"label": "Concept"}, {"label": "Process"}, {"label": "Result"}]
+    rows = [items[i : i + 3] for i in range(0, len(items), 3)]
+    header_h = 40 if caption else 28
+    row_h = 60
+    box_h = header_h + len(rows) * row_h + 12
+
     c.saveState()
     c.setFillColor(ink["box_fill"])
     c.setStrokeColor(ink["box_border"])
@@ -228,42 +250,47 @@ def _draw_hand_flowchart(
     c.setFillColor(ink["heading"])
     c.setFont(head_font, 14)
     c.drawString(x + 12, y - 20, f"Diagram: {title}")
+    if caption:
+        c.setFillColor(ink["muted"])
+        c.setFont(body_font, 9)
+        c.drawString(x + 12, y - 33, caption[:90])
 
-    items = nodes[:4] if nodes else [{"label": "Concept"}, {"label": "Process"}, {"label": "Result"}]
-    n = len(items)
     gap = 18
-    node_w = min(105, (CONTENT_W - 24 - gap * (n - 1)) / max(1, n))
-    node_h = 44
-    start_x = x + 12
-    node_y = y - 78
+    for r_idx, row_items in enumerate(rows):
+        n = len(row_items)
+        node_w = min(132, (CONTENT_W - 24 - gap * (n - 1)) / max(1, n))
+        node_h = 44
+        start_x = x + 12
+        node_y = y - header_h - (r_idx + 1) * row_h + 10
 
-    for idx, node in enumerate(items):
-        nx = start_x + idx * (node_w + gap)
-        c.setFillColor(colors.white)
-        c.setStrokeColor(ink["accent"])
-        c.setLineWidth(1.2)
-        c.roundRect(nx, node_y, node_w, node_h, 6, stroke=1, fill=1)
+        for idx, node in enumerate(row_items):
+            nx = start_x + idx * (node_w + gap)
+            c.setFillColor(colors.white)
+            c.setStrokeColor(ink["accent"])
+            c.setLineWidth(1.2)
+            c.roundRect(nx, node_y, node_w, node_h, 6, stroke=1, fill=1)
 
-        c.setFillColor(ink["primary"])
-        c.setFont(body_font, 9.5)
-        lines = _wrap_text(c, node.get("label", ""), body_font, 9.5, node_w - 10)[:2]
-        ty = node_y + node_h - 15
-        for ln in lines:
-            c.drawCentredString(nx + node_w / 2, ty, ln)
-            ty -= 12
+            c.setFillColor(ink["primary"])
+            c.setFont(body_font, 9.5)
+            lbl = node.get("label", str(node)) if isinstance(node, dict) else str(node)
+            lines = _wrap_text(c, lbl, body_font, 9.5, node_w - 10)[:2]
+            ty = node_y + node_h - 15
+            for ln in lines:
+                c.drawCentredString(nx + node_w / 2, ty, ln)
+                ty -= 12
 
-        if idx < n - 1:
-            ax1 = nx + node_w + 2
-            ax2 = nx + node_w + gap - 2
-            ay = node_y + node_h / 2
-            c.setStrokeColor(ink["heading"])
-            c.setLineWidth(1.3)
-            c.line(ax1, ay, ax2, ay)
-            c.line(ax2 - 4, ay + 3, ax2, ay)
-            c.line(ax2 - 4, ay - 3, ax2, ay)
+            if idx < n - 1:
+                ax1 = nx + node_w + 2
+                ax2 = nx + node_w + gap - 2
+                ay = node_y + node_h / 2
+                c.setStrokeColor(ink["heading"])
+                c.setLineWidth(1.3)
+                c.line(ax1, ay, ax2, ay)
+                c.line(ax2 - 4, ay + 3, ax2, ay)
+                c.line(ax2 - 4, ay - 3, ax2, ay)
 
     c.restoreState()
-    return y - box_h - 16
+    return y - box_h - 14
 
 
 def _draw_mindmap(
@@ -457,10 +484,29 @@ def render_handwritten_notes_pdf(
         c.restoreState()
         y -= box_h + 12
 
+    # Concept Diagrams (Full PDF Parity with UI)
+    for diag in (note_data.get("diagrams") or []):
+        if not isinstance(diag, dict):
+            continue
+        diag_nodes = [{"label": str(lbl)} for lbl in (diag.get("nodes") or [])]
+        ensure_space(130)
+        y = _draw_hand_flowchart(
+            c,
+            MARGIN_LEFT,
+            y,
+            diag_nodes,
+            diag.get("title", "Concept Diagram"),
+            ink,
+            head_font,
+            body_font,
+            caption=str(diag.get("caption") or ""),
+            mermaid_src=str(diag.get("mermaid") or ""),
+        )
+
     # Flowchart
     flowchart = note_data.get("flowchart")
     if flowchart and isinstance(flowchart, dict):
-        ensure_space(120)
+        ensure_space(130)
         y = _draw_hand_flowchart(
             c,
             MARGIN_LEFT,
@@ -470,6 +516,7 @@ def render_handwritten_notes_pdf(
             ink,
             head_font,
             body_font,
+            mermaid_src=str(flowchart.get("mermaid") or ""),
         )
 
     # Mind Map

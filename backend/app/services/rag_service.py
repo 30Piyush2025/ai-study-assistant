@@ -8,11 +8,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import DocumentChunk, UploadedDocument, UserSetting
 from app.services.ai_provider import AIProviderService
+from app.services.supabase_service import supabase_service
 
 settings = get_settings()
 TOKEN_RE = re.compile(r"[a-zA-Z0-9_]+")
@@ -52,9 +54,11 @@ def index_document_chunks(
     embeddings = ai.embed_texts(texts) if texts else None
 
     stored_records = []
+    chunk_rows: List[Tuple[DocumentChunk, Optional[List[float]]]] = []
     for idx, ch in enumerate(chunks):
         emb = embeddings[idx] if embeddings and idx < len(embeddings) else None
         row = DocumentChunk(
+            user_id=document.user_id,
             document_id=document.id,
             chunk_index=ch["chunk_index"],
             content=ch["content"],
@@ -64,6 +68,7 @@ def index_document_chunks(
             embedding=emb,
         )
         db.add(row)
+        chunk_rows.append((row, emb))
         stored_records.append({
             "chunk_index": ch["chunk_index"],
             "page_number": ch.get("page_number"),
@@ -73,20 +78,62 @@ def index_document_chunks(
 
     db.commit()
 
-    index_file = Path(settings.VECTOR_INDEX_DIR) / f"doc_{document.id}.json"
-    index_file.write_text(json.dumps({"document_id": document.id, "chunks": stored_records}), encoding="utf-8")
+    # Sync pgvector embedding_vec column when running on Supabase PostgreSQL
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        for row, emb in chunk_rows:
+            if emb:
+                vec_literal = "[" + ",".join(f"{float(v):.7f}" for v in emb) + "]"
+                try:
+                    db.execute(
+                        text("UPDATE document_chunks SET embedding_vec = CAST(:vec AS vector) WHERE id = :cid"),
+                        {"vec": vec_literal, "cid": row.id},
+                    )
+                except Exception:
+                    break
+        db.commit()
+
+    index_file = Path(settings.VECTOR_INDEX_DIR) / f"{document.user_id}_doc_{document.id}.json"
+    index_file.write_text(json.dumps({"document_id": document.id, "user_id": str(document.user_id), "chunks": stored_records}), encoding="utf-8")
     return len(chunks)
 
 
 def retrieve_relevant_chunks(
     db: Session,
-    user_id: int,
+    user_id: str,
     question: str,
     document_ids: Optional[List[int]] = None,
     top_k: int = 5,
     user_settings: Optional[UserSetting] = None,
 ) -> List[Dict[str, Any]]:
-    """Retrieve top-k chunks across user's selected documents using dense + TF-IDF cosine similarity."""
+    """Retrieve top-k chunks scoped to user_id UUID via pgvector RPC or hybrid dense + TF-IDF cosine similarity."""
+    q_dense: Optional[List[float]] = None
+    ai = AIProviderService(user_settings)
+
+    # Fast path: Supabase pgvector RPC pre-filtered by user_id UUID
+    if supabase_service.enabled and ai.gemini_key:
+        emb_res = ai.embed_texts([question])
+        if emb_res:
+            q_dense = emb_res[0]
+            rpc_rows = supabase_service.match_document_chunks_rpc(
+                query_embedding=q_dense,
+                user_uuid=str(user_id),
+                doc_ids=document_ids,
+                match_count=top_k,
+            )
+            if rpc_rows:
+                return [
+                    {
+                        "chunk_id": r["chunk_id"],
+                        "document_id": r["document_id"],
+                        "document_title": r["document_title"],
+                        "source_type": r["source_type"],
+                        "page_number": r.get("page_number"),
+                        "timestamp_str": r.get("timestamp_str"),
+                        "content": r["content"],
+                        "score": round(float(r.get("similarity", 0.0)), 4),
+                    }
+                    for r in rpc_rows
+                ]
     query = (
         db.query(DocumentChunk, UploadedDocument)
         .join(UploadedDocument, DocumentChunk.document_id == UploadedDocument.id)
@@ -120,10 +167,8 @@ def retrieve_relevant_chunks(
         q_vec[t] = cnt * idf
 
     # Optional dense embedding for question if chunks have embeddings
-    q_dense: Optional[List[float]] = None
     has_any_dense = any(chunk.embedding for chunk, _ in rows)
-    if has_any_dense:
-        ai = AIProviderService(user_settings)
+    if has_any_dense and q_dense is None:
         res = ai.embed_texts([question])
         if res:
             q_dense = res[0]

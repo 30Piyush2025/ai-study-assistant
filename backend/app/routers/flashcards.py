@@ -1,5 +1,6 @@
-"""Flashcards router: AI generation by topic/document, status tracking, and deck management."""
+"""Flashcards router: AI generation, SM-2 spaced repetition scheduling, and deck management."""
 
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -14,7 +15,45 @@ from app.services.study_tools_service import generate_flashcards
 router = APIRouter(prefix="/api/flashcards", tags=["Flashcards"])
 
 
+def _is_card_due(card: Flashcard, now: datetime) -> bool:
+    if card.next_review_at is None:
+        return card.status != "known"
+    nxt = card.next_review_at
+    if nxt.tzinfo is None:
+        nxt = nxt.replace(tzinfo=timezone.utc)
+    return nxt <= now
+
+
+def _apply_sm2(card: Flashcard, quality: int) -> None:
+    """Apply SuperMemo-2 (SM-2) spaced repetition update for quality 0..5."""
+    now = datetime.now(timezone.utc)
+    ef = float(card.ease_factor or 2.5)
+    reps = int(card.repetitions or 0)
+    interval = int(card.interval_days or 0)
+
+    if quality < 3:
+        reps = 0
+        interval = 1
+        card.status = "need_revision"
+    else:
+        if reps == 0:
+            interval = 1
+        elif reps == 1:
+            interval = 6
+        else:
+            interval = max(1, int(round(interval * ef)))
+        reps += 1
+        card.status = "known"
+
+    ef = max(1.3, ef + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)))
+    card.ease_factor = round(ef, 2)
+    card.repetitions = reps
+    card.interval_days = interval
+    card.next_review_at = now + timedelta(days=interval)
+
+
 def _serialize_card(card: Flashcard) -> dict:
+    now = datetime.now(timezone.utc)
     return {
         "id": card.id,
         "document_id": card.document_id,
@@ -24,6 +63,11 @@ def _serialize_card(card: Flashcard) -> dict:
         "back": card.back,
         "status": card.status,
         "review_count": card.review_count,
+        "ease_factor": round(float(card.ease_factor or 2.5), 2),
+        "interval_days": int(card.interval_days or 0),
+        "repetitions": int(card.repetitions or 0),
+        "next_review_at": card.next_review_at.isoformat() if card.next_review_at else None,
+        "is_due": _is_card_due(card, now),
         "created_at": card.created_at.isoformat(),
     }
 
@@ -32,6 +76,7 @@ def _serialize_card(card: Flashcard) -> dict:
 def list_flashcards(
     topic: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
+    due_only: bool = Query(False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -41,8 +86,13 @@ def list_flashcards(
     if status:
         q = q.filter(Flashcard.status == status)
     cards = q.order_by(Flashcard.created_at.desc()).all()
+    now = datetime.now(timezone.utc)
+    if due_only:
+        cards = [c for c in cards if _is_card_due(c, now)]
+
     known = sum(1 for c in cards if c.status == "known")
     need_rev = sum(1 for c in cards if c.status == "need_revision")
+    due_count = sum(1 for c in cards if _is_card_due(c, now))
     return {
         "flashcards": [_serialize_card(c) for c in cards],
         "stats": {
@@ -50,6 +100,7 @@ def list_flashcards(
             "known": known,
             "need_revision": need_rev,
             "new": len(cards) - known - need_rev,
+            "due": due_count,
         },
     }
 
@@ -100,6 +151,7 @@ def create_flashcards(
             front=cd["front"],
             back=cd["back"],
             status="new",
+            next_review_at=datetime.now(timezone.utc),
         )
         db.add(card)
         created.append(card)
@@ -124,7 +176,21 @@ def update_flashcard_status(
     card = db.query(Flashcard).filter(Flashcard.id == card_id, Flashcard.user_id == current_user.id).first()
     if not card:
         raise HTTPException(status_code=404, detail="Flashcard not found.")
-    card.status = payload.status
+
+    if payload.quality is not None:
+        _apply_sm2(card, payload.quality)
+    elif payload.status == "known":
+        _apply_sm2(card, 4)
+    elif payload.status == "need_revision":
+        _apply_sm2(card, 2)
+    elif payload.status == "new":
+        card.status = "new"
+        card.repetitions = 0
+        card.interval_days = 0
+        card.next_review_at = datetime.now(timezone.utc)
+    else:
+        raise HTTPException(status_code=400, detail="Provide either 'status' or SM-2 'quality' (0-5).")
+
     card.review_count += 1
     db.commit()
     db.refresh(card)

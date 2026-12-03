@@ -31,6 +31,13 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
 
   if (!resp.ok) {
+    if (resp.status === 401 && typeof window !== "undefined") {
+      setAuthToken(null);
+      const pathName = window.location.pathname;
+      if (pathName !== "/login" && pathName !== "/signup" && pathName !== "/") {
+        window.location.href = "/login";
+      }
+    }
     let detail = `Request failed (${resp.status})`;
     try {
       const errData = await resp.json();

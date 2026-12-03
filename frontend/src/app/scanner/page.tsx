@@ -11,10 +11,11 @@ import {
   Trash2,
   X,
   FileCheck2,
+  Search,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { UploadedDocument } from "@/lib/types";
-import { Card, Button, Input, Badge, EmptyState, useToast } from "@/components/ui/primitives";
+import { Card, Button, Input, Select, Badge, EmptyState, useToast } from "@/components/ui/primitives";
 import { formatDate } from "@/lib/utils";
 
 export default function ScannerPage() {
@@ -25,6 +26,11 @@ export default function ScannerPage() {
   const [subject, setSubject] = useState("General");
   const [files, setFiles] = useState<File[]>([]);
   const [previewDoc, setPreviewDoc] = useState<UploadedDocument | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [subjectFilter, setSubjectFilter] = useState("all");
+  const [ocrOnly, setOcrOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const pageSize = 6;
 
   const loadDocs = () => {
     setLoading(true);
@@ -40,6 +46,7 @@ export default function ScannerPage() {
 
   useEffect(() => {
     loadDocs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleScanUpload = async (e: React.FormEvent) => {
@@ -150,53 +157,133 @@ export default function ScannerPage() {
 
         {/* Right: Scanned Documents List */}
         <div className="space-y-4 lg:col-span-7">
-          {loading ? (
-            <Card className="h-64 animate-pulse p-6" />
-          ) : docs.length === 0 ? (
-            <EmptyState
-              icon={<FileCheck2 className="h-6 w-6" />}
-              title="No Scanned Documents Yet"
-              description="Upload a textbook chapter or scanned handwritten PDF on the left to extract searchable text and turn it into notes or quizzes."
-            />
-          ) : (
-            <div className="space-y-3">
-              {docs.map((doc) => (
-                <Card key={doc.id} className="p-4">
-                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="truncate text-sm font-semibold">{doc.title}</h3>
-                        {doc.ocr_used && <Badge variant="warning">OCR Applied</Badge>}
-                        <Badge variant="indigo">{doc.source_type.toUpperCase()}</Badge>
+          {docs.length > 0 && (
+            <Card className="flex flex-wrap items-center gap-2.5 p-3">
+              <div className="relative min-w-[160px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search scanned PDFs..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPage(1);
+                  }}
+                  className="pl-9"
+                />
+              </div>
+              <Select
+                className="w-40"
+                value={subjectFilter}
+                onChange={(e) => {
+                  setSubjectFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="all">All Subjects</option>
+                {Array.from(new Set(docs.map((d) => d.subject).filter(Boolean))).map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </Select>
+              <Button
+                type="button"
+                size="sm"
+                variant={ocrOnly ? "primary" : "outline"}
+                onClick={() => {
+                  setOcrOnly((v) => !v);
+                  setPage(1);
+                }}
+              >
+                OCR Only
+              </Button>
+            </Card>
+          )}
+          {(() => {
+            const q = searchQuery.trim().toLowerCase();
+            const filtered = docs.filter((d) => {
+              if (ocrOnly && !d.ocr_used) return false;
+              if (subjectFilter !== "all" && d.subject !== subjectFilter) return false;
+              return !q || d.title.toLowerCase().includes(q) || d.subject.toLowerCase().includes(q);
+            });
+            const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+            const safePage = Math.min(page, totalPages);
+            const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+            if (loading) return <Card className="h-64 animate-pulse p-6" />;
+            if (docs.length === 0) {
+              return (
+                <EmptyState
+                  icon={<FileCheck2 className="h-6 w-6" />}
+                  title="No Scanned Documents Yet"
+                  description="Upload a textbook chapter or scanned handwritten PDF on the left to extract searchable text and turn it into notes or quizzes."
+                />
+              );
+            }
+            if (filtered.length === 0) {
+              return (
+                <EmptyState
+                  icon={<Search className="h-6 w-6" />}
+                  title="No Matching Scans"
+                  description="Try adjusting your search or OCR filter."
+                />
+              );
+            }
+            return (
+              <div className="space-y-3">
+                {paged.map((doc) => (
+                  <Card key={doc.id} className="p-4">
+                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="truncate text-sm font-semibold">{doc.title}</h3>
+                          {doc.ocr_used && <Badge variant="warning">OCR Applied</Badge>}
+                          <Badge variant="indigo">{doc.source_type.toUpperCase()}</Badge>
+                        </div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {doc.subject} · {doc.page_count} page(s) · {doc.word_count} words · {formatDate(doc.created_at)}
+                        </div>
                       </div>
-                      <div className="mt-1 text-xs text-muted-foreground">
-                        {doc.subject} · {doc.page_count} page(s) · {doc.word_count} words · {formatDate(doc.created_at)}
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button variant="outline" size="sm" onClick={() => handleViewDoc(doc.id)}>
+                          <Eye className="h-3.5 w-3.5" /> Read Text
+                        </Button>
+                        <Link href={`/notes?doc=${doc.id}`}>
+                          <Button variant="outline" size="sm">
+                            <PenTool className="h-3.5 w-3.5" /> Notes
+                          </Button>
+                        </Link>
+                        <Link href={`/chat?doc=${doc.id}`}>
+                          <Button variant="outline" size="sm">
+                            <MessageSquareText className="h-3.5 w-3.5" /> Ask AI
+                          </Button>
+                        </Link>
+                        <Button variant="ghost" size="sm" onClick={() => handleDelete(doc.id)}>
+                          <Trash2 className="h-3.5 w-3.5 text-[#C04A44]" />
+                        </Button>
                       </div>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button variant="outline" size="sm" onClick={() => handleViewDoc(doc.id)}>
-                        <Eye className="h-3.5 w-3.5" /> Read Text
+                  </Card>
+                ))}
+                {totalPages > 1 && (
+                  <div className="flex items-center justify-between pt-1 text-xs text-muted-foreground">
+                    <span>
+                      Page {safePage} of {totalPages} ({filtered.length} documents)
+                    </span>
+                    <div className="flex gap-1.5">
+                      <Button size="sm" variant="outline" disabled={safePage <= 1} onClick={() => setPage((p) => p - 1)}>
+                        Prev
                       </Button>
-                      <Link href={`/notes?doc=${doc.id}`}>
-                        <Button variant="outline" size="sm">
-                          <PenTool className="h-3.5 w-3.5" /> Notes
-                        </Button>
-                      </Link>
-                      <Link href={`/chat?doc=${doc.id}`}>
-                        <Button variant="outline" size="sm">
-                          <MessageSquareText className="h-3.5 w-3.5" /> Ask AI
-                        </Button>
-                      </Link>
-                      <Button variant="ghost" size="sm" onClick={() => handleDelete(doc.id)}>
-                        <Trash2 className="h-3.5 w-3.5 text-[#C04A44]" />
+                      <Button size="sm" variant="outline" disabled={safePage >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                        Next
                       </Button>
                     </div>
                   </div>
-                </Card>
-              ))}
-            </div>
-          )}
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 

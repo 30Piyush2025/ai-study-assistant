@@ -172,23 +172,48 @@ def extract_structured_syllabus(
     return _heuristic_parse_syllabus(raw_text, title, default_difficulty), "local_parser"
 
 
+def _parse_start_hour(start_time: str) -> float:
+    try:
+        hh, mm = str(start_time or "09:00").split(":", 1)
+        return int(hh) + (int(mm) / 60.0)
+    except Exception:
+        return 9.0
+
+
+def _find_non_conflicting_start(
+    occupied_slots: List[Tuple[float, float]],
+    duration_hours: float,
+    preferred_start: float = 9.0,
+) -> float:
+    """Find the earliest non-overlapping start hour given existing (start, end) intervals."""
+    cursor = preferred_start
+    for s_start, s_end in sorted(occupied_slots):
+        if cursor + duration_hours <= s_start + 0.01:
+            break
+        if cursor < s_end:
+            cursor = s_end + (10.0 / 60.0)
+    return min(cursor, 22.0)
+
+
 def generate_deterministic_schedule(
     db: Session,
-    user_id: int,
+    user_id: str,
     syllabus: Syllabus,
     topics_with_subjects: List[Tuple[Topic, str]],
     start_date: Optional[date] = None,
+    rest_weekdays: Optional[List[int]] = None,
 ) -> Dict[str, Any]:
     """
     Deterministic Python study timetable generator:
-    - Computes exact day range from start_date to exam_date.
+    - Computes exact day range from start_date to exam_date, respecting rest_weekdays.
     - Reserves final 15-20% of days for revision & mock tests.
     - Allocates hours proportionally to topic difficulty weights.
-    - Inserts realistic break durations and daily hour caps.
+    - Prevents cross-syllabus time-slot collisions for the same user.
     """
     today = start_date or date.today()
     exam_date = syllabus.exam_date
     total_days = max(1, (exam_date - today).days)
+    rest_set = {int(d) % 7 for d in (rest_weekdays or [])}
 
     # Reserve final 15-20% for revision & mock tests (minimum 1 day when total_days >= 3)
     if total_days >= 3:
@@ -199,9 +224,17 @@ def generate_deterministic_schedule(
         revision_days = 0
 
     study_days_count = max(1, total_days - revision_days)
+    candidate_study_dates = [
+        today + timedelta(days=offset)
+        for offset in range(study_days_count)
+        if (today + timedelta(days=offset)).weekday() not in rest_set
+    ]
+    if not candidate_study_dates:
+        candidate_study_dates = [today + timedelta(days=offset) for offset in range(study_days_count)]
+
     daily_hours = max(0.5, float(syllabus.daily_hours or 3.0))
 
-    total_study_budget = study_days_count * daily_hours
+    total_study_budget = len(candidate_study_dates) * daily_hours
     total_weight = sum(DIFFICULTY_WEIGHTS.get(t.difficulty, 1.5) for t, _ in topics_with_subjects) or 1.0
 
     # Calculate per-topic estimated hours proportional to weight
@@ -209,10 +242,8 @@ def generate_deterministic_schedule(
     for topic, subject_name in topics_with_subjects:
         weight = DIFFICULTY_WEIGHTS.get(topic.difficulty, 1.5)
         raw_hours = (weight / total_weight) * total_study_budget
-        # Clamp reasonable per-topic session blocks between 0.5h and max(2.0, daily_hours)
         est_hours = round(max(0.5, raw_hours), 2)
         topic.estimated_hours = est_hours
-        # Split oversized topics into multiple realistic sessions of <= 2.0h
         remaining = est_hours
         part = 1
         while remaining > 0.05:
@@ -231,18 +262,35 @@ def generate_deterministic_schedule(
     # Remove existing schedule rows for this syllabus before regenerating
     db.query(StudySchedule).filter(StudySchedule.syllabus_id == syllabus.id).delete()
 
+    # Load existing cross-syllabus sessions for collision avoidance
+    existing_other = (
+        db.query(StudySchedule)
+        .filter(
+            StudySchedule.user_id == user_id,
+            StudySchedule.syllabus_id != syllabus.id,
+            StudySchedule.scheduled_date >= today,
+            StudySchedule.scheduled_date <= exam_date,
+        )
+        .all()
+    )
+    occupied_by_day: Dict[date, List[Tuple[float, float]]] = {}
+    for ex in existing_other:
+        st = _parse_start_hour(ex.start_time)
+        en = st + float(ex.duration_hours or 1.0) + (float(ex.break_minutes or 10) / 60.0)
+        occupied_by_day.setdefault(ex.scheduled_date, []).append((st, en))
+
     created_rows: List[StudySchedule] = []
     day_idx = 0
     used_today = 0.0
-    hour_cursor = 9.0
 
     for item in topic_queue:
         if used_today + item["hours"] > daily_hours + 0.01 and used_today > 0:
-            day_idx = min(study_days_count - 1, day_idx + 1)
+            day_idx = min(len(candidate_study_dates) - 1, day_idx + 1)
             used_today = 0.0
-            hour_cursor = 9.0
 
-        sched_date = today + timedelta(days=day_idx)
+        sched_date = candidate_study_dates[day_idx]
+        day_slots = occupied_by_day.setdefault(sched_date, [])
+        hour_cursor = _find_non_conflicting_start(day_slots, item["hours"], preferred_start=9.0)
         start_h = int(hour_cursor)
         start_m = int(round((hour_cursor - start_h) * 60))
         if start_m >= 60:
@@ -250,6 +298,7 @@ def generate_deterministic_schedule(
             start_m -= 60
         start_str = f"{start_h % 24:02d}:{start_m:02d}"
         brk = 15 if item["hours"] >= 1.5 else 10
+        day_slots.append((hour_cursor, hour_cursor + item["hours"] + (brk / 60.0)))
 
         row = StudySchedule(
             user_id=user_id,
@@ -267,9 +316,7 @@ def generate_deterministic_schedule(
         )
         db.add(row)
         created_rows.append(row)
-
         used_today += item["hours"]
-        hour_cursor += item["hours"] + (brk / 60.0)
 
     # Add revision & mock test sessions in the final 15-20% window
     unique_subjects = list(dict.fromkeys(subj for _, subj in topics_with_subjects)) or ["All Subjects"]
@@ -277,12 +324,19 @@ def generate_deterministic_schedule(
         rev_date = today + timedelta(days=study_days_count + rev_offset)
         is_last = rev_offset == revision_days - 1
         subj_label = unique_subjects[rev_offset % len(unique_subjects)]
+        day_slots = occupied_by_day.setdefault(rev_date, [])
+        rev_start = _find_non_conflicting_start(day_slots, daily_hours, preferred_start=9.0)
+        rh = int(rev_start)
+        rm = int(round((rev_start - rh) * 60))
+        rev_start_str = f"{rh % 24:02d}:{rm:02d}"
+        day_slots.append((rev_start, rev_start + daily_hours))
+
         row = StudySchedule(
             user_id=user_id,
             syllabus_id=syllabus.id,
             topic_id=None,
             scheduled_date=rev_date,
-            start_time="09:00",
+            start_time=rev_start_str,
             duration_hours=daily_hours,
             break_minutes=20,
             session_type="mock_test" if is_last else "revision",
@@ -301,7 +355,7 @@ def generate_deterministic_schedule(
     db.commit()
     return {
         "total_days": total_days,
-        "study_days": study_days_count,
+        "study_days": len(candidate_study_dates),
         "revision_days": revision_days,
         "revision_percentage": round((revision_days / total_days) * 100, 1),
         "total_sessions": len(created_rows),
@@ -310,18 +364,18 @@ def generate_deterministic_schedule(
 
 def reschedule_missed_topics(
     db: Session,
-    user_id: int,
+    user_id: str,
     syllabus_id: Optional[int] = None,
     from_date: Optional[date] = None,
 ) -> Dict[str, Any]:
     """
-    Automatically redistribute missed or overdue pending study sessions across
-    available days between from_date and the exam's revision window.
+    Automatically redistribute missed or overdue study, revision, and mock_test sessions
+    across available days between from_date and exam_date without slot collisions.
     """
     ref_date = from_date or date.today()
     q = db.query(StudySchedule).filter(
         StudySchedule.user_id == user_id,
-        StudySchedule.session_type == "study",
+        StudySchedule.session_type.in_(["study", "revision", "mock_test"]),
     )
     if syllabus_id is not None:
         q = q.filter(StudySchedule.syllabus_id == syllabus_id)
@@ -335,7 +389,6 @@ def reschedule_missed_topics(
     if not overdue_or_missed:
         return {"rescheduled_count": 0, "message": "No missed or overdue study sessions found."}
 
-    # Determine available target dates per syllabus
     syllabi_map: Dict[int, Syllabus] = {}
     for s in overdue_or_missed:
         if s.syllabus_id not in syllabi_map:
@@ -343,41 +396,63 @@ def reschedule_missed_topics(
             if syl:
                 syllabi_map[s.syllabus_id] = syl
 
-    # Compute current load per (syllabus_id, date) for future pending sessions
+    # Compute global load and occupied time intervals across all user sessions from ref_date onward
+    all_user_future = (
+        db.query(StudySchedule)
+        .filter(
+            StudySchedule.user_id == user_id,
+            StudySchedule.status == "pending",
+            StudySchedule.scheduled_date >= ref_date,
+        )
+        .all()
+    )
     future_load: Dict[Tuple[int, date], float] = {}
-    for s in all_sessions:
-        if s.status == "pending" and s.scheduled_date >= ref_date:
-            key = (s.syllabus_id, s.scheduled_date)
-            future_load[key] = future_load.get(key, 0.0) + s.duration_hours
+    occupied_by_day: Dict[date, List[Tuple[float, float]]] = {}
+    for s in all_user_future:
+        key = (s.syllabus_id, s.scheduled_date)
+        future_load[key] = future_load.get(key, 0.0) + s.duration_hours
+        st = _parse_start_hour(s.start_time)
+        occupied_by_day.setdefault(s.scheduled_date, []).append((st, st + s.duration_hours + (s.break_minutes / 60.0)))
 
     rescheduled_count = 0
     for session in overdue_or_missed:
         syl = syllabi_map.get(session.syllabus_id)
         if not syl:
             continue
-        cap = float(syl.daily_hours or 3.0) + 1.0  # Allow slight catch-up elasticity (+1h)
-        days_left = max(1, (syl.exam_date - ref_date).days)
+        cap = float(syl.daily_hours or 3.0) + 1.0
+        days_left = max(1, (syl.exam_date - ref_date).days + 1)
         placed = False
         for offset in range(days_left):
             cand = ref_date + timedelta(days=offset)
             load = future_load.get((syl.id, cand), 0.0)
             if load + session.duration_hours <= cap:
+                slots = occupied_by_day.setdefault(cand, [])
+                new_start = _find_non_conflicting_start(slots, session.duration_hours)
+                sh = int(new_start)
+                sm = int(round((new_start - sh) * 60))
                 session.scheduled_date = cand
+                session.start_time = f"{sh % 24:02d}:{sm:02d}"
                 session.status = "pending"
                 session.notes = (session.notes + " [Auto-rescheduled]").strip()
                 future_load[(syl.id, cand)] = load + session.duration_hours
+                slots.append((new_start, new_start + session.duration_hours))
                 placed = True
                 break
         if not placed:
-            # Place on the day before exam_date as fallback
-            fallback_day = max(ref_date, syl.exam_date - timedelta(days=1))
+            fallback_day = max(ref_date, syl.exam_date)
+            slots = occupied_by_day.setdefault(fallback_day, [])
+            new_start = _find_non_conflicting_start(slots, session.duration_hours)
+            sh = int(new_start)
+            sm = int(round((new_start - sh) * 60))
             session.scheduled_date = fallback_day
+            session.start_time = f"{sh % 24:02d}:{sm:02d}"
             session.status = "pending"
             session.notes = (session.notes + " [Catch-up priority]").strip()
+            slots.append((new_start, new_start + session.duration_hours))
         rescheduled_count += 1
 
     db.commit()
     return {
         "rescheduled_count": rescheduled_count,
-        "message": f"Successfully redistributed {rescheduled_count} missed/overdue topic session(s).",
+        "message": f"Successfully redistributed {rescheduled_count} missed/overdue session(s).",
     }

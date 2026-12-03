@@ -20,6 +20,7 @@ backend/storage/*.db-*
 backend/storage/uploads/*
 backend/storage/generated_pdfs/*
 backend/storage/vector_index/*
+backend/storage/uuid_vault/
 !backend/storage/**/.gitkeep
 
 # Node / Next.js

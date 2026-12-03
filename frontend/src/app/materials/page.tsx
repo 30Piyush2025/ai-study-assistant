@@ -14,6 +14,7 @@ import {
   Check,
   X,
   ScanText,
+  Search,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { UploadedDocument } from "@/lib/types";
@@ -23,6 +24,7 @@ import {
   Card,
   EmptyState,
   Input,
+  Select,
   Textarea,
   useToast,
 } from "@/components/ui/primitives";
@@ -51,6 +53,12 @@ export default function MaterialsPage() {
   const [previewDoc, setPreviewDoc] = useState<UploadedDocument | null>(null);
   const [renamingId, setRenamingId] = useState<number | null>(null);
   const [renameVal, setRenameVal] = useState("");
+
+  // Library Search, Filter & Pagination
+  const [searchQuery, setSearchQuery] = useState("");
+  const [subjectFilter, setSubjectFilter] = useState("all");
+  const [page, setPage] = useState(1);
+  const pageSize = 6;
 
   const loadDocs = async () => {
     setLoading(true);
@@ -299,83 +307,156 @@ export default function MaterialsPage() {
 
         {/* Right: Materials Library */}
         <div className="space-y-4 lg:col-span-7">
-          {loading ? (
-            <Card className="h-64 animate-pulse p-6" />
-          ) : docs.length === 0 ? (
-            <EmptyState
-              icon={<FileText className="h-6 w-6" />}
-              title="Your Study Library is Empty"
-              description="Upload PDFs, scanned lecture notes, pasted text, or YouTube transcripts to power Notes, RAG Chat, Quizzes, and Flashcards."
-            />
-          ) : (
-            <div className="space-y-3">
-              {docs.map((doc) => (
-                <Card key={doc.id} className="p-4">
-                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                    <div className="min-w-0 flex-1">
-                      {renamingId === doc.id ? (
-                        <div className="flex items-center gap-2">
-                          <Input
-                            value={renameVal}
-                            onChange={(e) => setRenameVal(e.target.value)}
-                            className="h-8 text-sm"
-                          />
-                          <Button size="sm" onClick={() => handleRename(doc.id)}>
-                            <Check className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button size="sm" variant="ghost" onClick={() => setRenamingId(null)}>
-                            <X className="h-3.5 w-3.5" />
-                          </Button>
+          {docs.length > 0 && (
+            <Card className="flex flex-wrap items-center gap-2.5 p-3">
+              <div className="relative min-w-[180px] flex-1">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search materials by title or subject..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setPage(1);
+                  }}
+                  className="pl-9"
+                />
+              </div>
+              <Select
+                className="w-44"
+                value={subjectFilter}
+                onChange={(e) => {
+                  setSubjectFilter(e.target.value);
+                  setPage(1);
+                }}
+              >
+                <option value="all">All Subjects</option>
+                {Array.from(new Set(docs.map((d) => d.subject).filter(Boolean))).map((sub) => (
+                  <option key={sub} value={sub}>
+                    {sub}
+                  </option>
+                ))}
+              </Select>
+            </Card>
+          )}
+          {(() => {
+            const q = searchQuery.trim().toLowerCase();
+            const filtered = docs.filter((d) => {
+              const matchesSubj = subjectFilter === "all" || d.subject === subjectFilter;
+              const matchesQuery =
+                !q ||
+                d.title.toLowerCase().includes(q) ||
+                d.subject.toLowerCase().includes(q) ||
+                (d.filename || "").toLowerCase().includes(q);
+              return matchesSubj && matchesQuery;
+            });
+            const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+            const safePage = Math.min(page, totalPages);
+            const paged = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+            if (loading) return <Card className="h-64 animate-pulse p-6" />;
+            if (docs.length === 0) {
+              return (
+                <EmptyState
+                  icon={<FileText className="h-6 w-6" />}
+                  title="Your Study Library is Empty"
+                  description="Upload PDFs, scanned lecture notes, pasted text, or YouTube transcripts to power Notes, RAG Chat, Quizzes, and Flashcards."
+                />
+              );
+            }
+            if (filtered.length === 0) {
+              return (
+                <EmptyState
+                  icon={<Search className="h-6 w-6" />}
+                  title="No Matching Materials"
+                  description="Try clearing your search query or selecting All Subjects."
+                />
+              );
+            }
+            return (
+              <div className="space-y-3">
+                {paged.map((doc) => (
+                  <Card key={doc.id} className="p-4">
+                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                      <div className="min-w-0 flex-1">
+                        {renamingId === doc.id ? (
+                          <div className="flex items-center gap-2">
+                            <Input
+                              value={renameVal}
+                              onChange={(e) => setRenameVal(e.target.value)}
+                              className="h-8 text-sm"
+                            />
+                            <Button size="sm" onClick={() => handleRename(doc.id)}>
+                              <Check className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button size="sm" variant="ghost" onClick={() => setRenamingId(null)}>
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <h3 className="truncate text-sm font-semibold">{doc.title}</h3>
+                            {doc.ocr_used && (
+                              <Badge variant="warning">
+                                <ScanText className="h-3 w-3" /> OCR
+                              </Badge>
+                            )}
+                            <Badge variant="indigo">{doc.source_type.toUpperCase()}</Badge>
+                          </div>
+                        )}
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {doc.subject} · {doc.page_count} page/seg · {doc.word_count} words · {doc.chunk_count || 0} chunks · {formatDate(doc.created_at)}
                         </div>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <h3 className="truncate text-sm font-semibold">{doc.title}</h3>
-                          {doc.ocr_used && (
-                            <Badge variant="warning">
-                              <ScanText className="h-3 w-3" /> OCR
-                            </Badge>
-                          )}
-                          <Badge variant="indigo">{doc.source_type.toUpperCase()}</Badge>
-                        </div>
-                      )}
-                      <div className="mt-1 text-xs text-muted-foreground">
-                        {doc.subject} · {doc.page_count} page/seg · {doc.word_count} words · {doc.chunk_count || 0} chunks · {formatDate(doc.created_at)}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button variant="outline" size="sm" onClick={() => handleViewDoc(doc.id)}>
+                          <Eye className="h-3.5 w-3.5" /> View
+                        </Button>
+                        <Link href={`/notes?doc=${doc.id}`}>
+                          <Button variant="outline" size="sm">
+                            <PenTool className="h-3.5 w-3.5" /> Notes
+                          </Button>
+                        </Link>
+                        <Link href={`/chat?doc=${doc.id}`}>
+                          <Button variant="outline" size="sm">
+                            <MessageSquareText className="h-3.5 w-3.5" /> Ask AI
+                          </Button>
+                        </Link>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => {
+                            setRenamingId(doc.id);
+                            setRenameVal(doc.title);
+                          }}
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => handleDelete(doc.id)}>
+                          <Trash2 className="h-3.5 w-3.5 text-[#C04A44]" />
+                        </Button>
                       </div>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button variant="outline" size="sm" onClick={() => handleViewDoc(doc.id)}>
-                        <Eye className="h-3.5 w-3.5" /> View
+                  </Card>
+                ))}
+                {totalPages > 1 && (
+                  <div className="flex items-center justify-between pt-1 text-xs text-muted-foreground">
+                    <span>
+                      Showing {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filtered.length)} of {filtered.length}
+                    </span>
+                    <div className="flex gap-1.5">
+                      <Button size="sm" variant="outline" disabled={safePage <= 1} onClick={() => setPage((p) => p - 1)}>
+                        Prev
                       </Button>
-                      <Link href={`/notes?doc=${doc.id}`}>
-                        <Button variant="outline" size="sm">
-                          <PenTool className="h-3.5 w-3.5" /> Notes
-                        </Button>
-                      </Link>
-                      <Link href={`/chat?doc=${doc.id}`}>
-                        <Button variant="outline" size="sm">
-                          <MessageSquareText className="h-3.5 w-3.5" /> Ask AI
-                        </Button>
-                      </Link>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setRenamingId(doc.id);
-                          setRenameVal(doc.title);
-                        }}
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDelete(doc.id)}>
-                        <Trash2 className="h-3.5 w-3.5 text-[#C04A44]" />
+                      <Button size="sm" variant="outline" disabled={safePage >= totalPages} onClick={() => setPage((p) => p + 1)}>
+                        Next
                       </Button>
                     </div>
                   </div>
-                </Card>
-              ))}
-            </div>
-          )}
+                )}
+              </div>
+            );
+          })()}
         </div>
       </div>
 

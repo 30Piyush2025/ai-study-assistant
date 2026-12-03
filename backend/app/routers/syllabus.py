@@ -30,6 +30,7 @@ def _persist_syllabus_tree(
     daily_hours: float,
     structured_subjects: List[dict],
     start_date: Optional[date] = None,
+    rest_weekdays: Optional[List[int]] = None,
 ) -> dict:
     if exam_date <= (start_date or date.today()):
         raise HTTPException(
@@ -63,6 +64,7 @@ def _persist_syllabus_tree(
 
         for u_idx, u_data in enumerate(s_data.get("units") or [], start=1):
             unit = Unit(
+                user_id=user.id,
                 subject_id=subj.id,
                 title=sanitize_text(u_data["title"], 255),
                 unit_number=u_idx,
@@ -75,6 +77,7 @@ def _persist_syllabus_tree(
                 if diff not in ("easy", "medium", "hard"):
                     diff = "medium"
                 topic = Topic(
+                    user_id=user.id,
                     unit_id=unit.id,
                     title=sanitize_text(t_data["title"], 255),
                     subtopics=t_data.get("subtopics") or [],
@@ -100,6 +103,7 @@ def _persist_syllabus_tree(
         syllabus=syl,
         topics_with_subjects=topics_with_subjects,
         start_date=start_date,
+        rest_weekdays=rest_weekdays,
     )
     db.refresh(syl)
     return {"syllabus": _serialize_syllabus(db, syl), "schedule_summary": summary}
@@ -195,6 +199,7 @@ def create_syllabus(
         daily_hours=payload.daily_hours,
         structured_subjects=structured,
         start_date=payload.start_date,
+        rest_weekdays=payload.rest_weekdays,
     )
     result["parser_used"] = parser_used
     return result

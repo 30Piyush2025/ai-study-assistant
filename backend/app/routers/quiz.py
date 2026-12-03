@@ -140,6 +140,7 @@ def create_quiz(
 
     for qd in questions_data:
         db.add(QuizQuestion(
+            user_id=current_user.id,
             quiz_id=quiz.id,
             question_type=qd["question_type"],
             question_text=qd["question_text"],

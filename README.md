@@ -1,16 +1,19 @@
 # AI Study Assistant
 
-A full-stack AI-powered educational SaaS platform built with **Next.js (TypeScript + Tailwind CSS + Framer Motion + Recharts)** and **FastAPI + SQLAlchemy + SQLite**, featuring:
+A full-stack, multi-tenant AI-powered educational SaaS platform built with **Next.js 14 (TypeScript + Tailwind CSS + Framer Motion + Recharts)**, **FastAPI + SQLAlchemy**, and **Supabase (PostgreSQL + Row-Level Security + `pgvector` + Storage)**.
 
-- **Dashboard**: Real-time SQLite-backed KPIs, study hours, topic progress, upcoming exam countdown, today's schedule, weekly study activity chart, and quick tool launchers.
-- **Syllabus to Automatic Study Timeline**: Upload syllabus PDF, paste syllabus text, or enter subjects/units manually. Extracts `Subject -> Unit -> Topic -> Subtopic -> Difficulty`, allocates more hours to difficult topics, reserves the final ~18% of days for revision & mock tests using deterministic Python date math, supports manual editing, and auto-reschedules missed topics.
-- **Multiple Source Input**: Single/multi PDF upload, automatic Tesseract OCR for scanned PDFs with page preservation, pasted study text, and YouTube lecture transcript extraction with timestamps.
-- **AI Handwritten Notes Generator**: Converts study materials into realistic notebook-style revision notes (`Diagram + Theory`, `Theory Only`, `Diagram Only`; `Short` / `Detailed`; `English` / `Hinglish`; `Ruled` / `Plain` / `Grid` paper; `Blue` / `Black` pen ink; highlighted keywords, formulas, examples, hand-drawn flowcharts, mind maps, exam questions) with live preview, inline editing, regeneration, and multi-page ReportLab PDF export with embedded handwriting fonts (`Caveat`, `Patrick Hand`).
-- **Document Question Answering (RAG)**: Chunked & indexed study materials with hybrid dense (Gemini `text-embedding-004`) + TF-IDF retrieval, streaming answers, conversation context, inline document/page/timestamp citations, and strict out-of-scope refusal.
-- **AI Summarizer**: 8 targeted formats (Short, Detailed, Chapter-wise, Unit-wise, Important Definitions, Key Concepts, Formula Sheet, Last-Minute Revision Sheet) with PDF export.
-- **Quiz Generator**: Customizable MCQs, True/False, Short Answer, and Fill-in-the-Blanks with countdown timer, automatic grading, explanations, topic breakdown, and persisted history.
-- **Flashcards**: Interactive 3D flip cards with shuffle, topic filtering, and `Known` / `Need Revision` tracking.
-- **Progress Tracker**: Recharts analytics, study session logging, subject-wise completion, and weak-topic revision recommendations.
+## Key Features
+
+- **Per-User UUID Isolation (Supabase + Local Fallback)**: Every student gets a cryptographic UUID (`auth.uid()`), enforced across all 17 PostgreSQL tables via **Row-Level Security (RLS)**, scoped `pgvector` RPC (`match_document_chunks`), and private per-UUID object storage (`study-vault/<user_uuid>/uploads/` and `generated_pdfs/`).
+- **Strict Security**: `401 Unauthorized` enforcement by default (optional `ALLOW_DEMO_GUEST=true` for local dev), Fernet-encrypted custom Gemini/Groq API keys, and strong JWT secret validation in production.
+- **Dashboard**: Real-time KPIs, study hours, topic progress, upcoming exam countdown, today's schedule, weekly study chart, and quick tool launchers.
+- **Multi-Subject Syllabus to Automatic Study Timeline**: Upload syllabus PDF, paste text, or build multiple subjects & units manually with weekly rest-day preferences. Reserves the final ~18% of days for revision & mock tests, avoids cross-syllabus slot collisions, and auto-reschedules missed study, revision, or mock sessions.
+- **Multiple Source Input & Searchable Library**: Single/multi PDF upload, automatic Tesseract OCR for scanned PDFs, pasted study text, and YouTube lecture transcripts with `list_transcripts` auto-generated/translated caption fallbacks, plus search, subject filters, and pagination.
+- **AI Handwritten Notes Generator (SVG + Vector PDF Parity)**: Converts study materials into realistic notebook-style revision notes (`Diagram + Theory`, `Theory Only`, `Diagram Only`; `English` / `Hinglish`; `Ruled` / `Plain` / `Grid` paper; `Blue` / `Black` ink) with **pure SVG flowcharts & radial mind maps**, inline editing (including formulas & exam questions), and multi-page ReportLab vector PDF export.
+- **Document Question Answering (RAG)**: Hybrid `pgvector` / dense (`batchEmbedContents` with Gemini `text-embedding-004`) + TF-IDF retrieval, streaming SSE answers, inline page/timestamp citations, and strict out-of-scope refusal.
+- **AI Summarizer & Quiz Generator**: 8 summary modes + PDF export; customizable timed quizzes with auto-submit, explanations, topic breakdown, and attempt review.
+- **SM-2 Spaced Repetition Flashcards**: Interactive 3D flip cards with `Due` filtering and SuperMemo-2 (`Again`, `Hard`, `Good`, `Easy`) interval scheduling.
+- **Progress Tracker & Live Pomodoro Timer**: Recharts analytics, built-in 25m/5m Pomodoro timer, study session CRUD, and weak-topic revision recommendations.
 
 ---
 
@@ -18,6 +21,9 @@ A full-stack AI-powered educational SaaS platform built with **Next.js (TypeScri
 
 ```text
 ai_study_assistant/
+├── .github/workflows/ci.yml
+├── supabase/migrations/001_uuid_rls_pgvector_storage.sql
+├── docs/uuid_database_architecture_report.md
 ├── backend/
 │   ├── app/
 │   │   ├── main.py
@@ -40,18 +46,24 @@ ai_study_assistant/
 │   │   └── lib/
 │   ├── public/fonts/
 │   ├── package.json
+│   ├── vitest.config.ts
 │   └── .env.example
 ├── README.md
 ├── TESTING.md
-├── DEPLOYMENT.md
-└── .env.example
+└── DEPLOYMENT.md
 ```
 
 ---
 
-## Local Setup Instructions
+## Quick Start
 
-### 1. Backend (FastAPI + SQLite)
+### 1. Supabase Setup (Production / Cloud Mode)
+1. Create a project on [Supabase](https://supabase.com).
+2. Open **SQL Editor** and run `supabase/migrations/001_uuid_rls_pgvector_storage.sql` (this enables `pgvector`, creates all 17 UUID-isolated tables, RLS policies, `match_document_chunks` RPC, and the private `study-vault` storage bucket).
+3. Copy `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `SUPABASE_JWT_SECRET` into `backend/.env`.
+*(If left blank in development, the backend automatically uses local SQLite + local per-UUID vault folders.)*
+
+### 2. Backend (FastAPI)
 
 ```bash
 cd backend
@@ -59,14 +71,12 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-# Optional: set GEMINI_API_KEY or GROQ_API_KEY in .env (or configure in the UI Settings page)
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 - Swagger API Docs: `http://localhost:8000/docs`
-- Ensure `tesseract-ocr` is installed on the host OS for scanned PDF OCR (`sudo apt-get install tesseract-ocr`).
 
-### 2. Frontend (Next.js)
+### 3. Frontend (Next.js)
 
 ```bash
 cd frontend

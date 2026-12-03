@@ -4,7 +4,7 @@ import secrets
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -14,6 +14,7 @@ from app.schemas import NotesGenerateRequest, NotesUpdateRequest
 from app.security import get_current_user, sanitize_text
 from app.services.notes_service import generate_handwritten_notes
 from app.services.pdf_service import render_handwritten_notes_pdf
+from app.services.supabase_service import supabase_service
 
 router = APIRouter(prefix="/api/notes", tags=["AI Handwritten Notes"])
 settings = get_settings()
@@ -32,7 +33,8 @@ def _serialize_note(note: GeneratedNote) -> dict:
         "ink_color": note.ink_color,
         "options": note.options,
         "structured_content": note.structured_content,
-        "has_pdf": bool(note.pdf_path and Path(note.pdf_path).exists()),
+        "storage_key": note.storage_key,
+        "has_pdf": bool(note.storage_key or (note.pdf_path and Path(note.pdf_path).exists())),
         "created_at": note.created_at.isoformat(),
         "updated_at": note.updated_at.isoformat(),
     }
@@ -41,15 +43,25 @@ def _serialize_note(note: GeneratedNote) -> dict:
 def _build_pdf_for_note(note: GeneratedNote) -> str:
     safe_slug = "".join(ch if ch.isalnum() else "_" for ch in note.title[:36]).strip("_") or "study_notes"
     filename = f"notes_{note.id}_{safe_slug}.pdf"
-    pdf_path = str(Path(settings.GENERATED_PDF_DIR) / filename)
+    temp_path = str(Path(settings.GENERATED_PDF_DIR) / filename)
     render_handwritten_notes_pdf(
         note_data=note.structured_content,
-        output_path=pdf_path,
+        output_path=temp_path,
         paper_style=note.paper_style,
         ink_color=note.ink_color,
     )
-    note.pdf_path = pdf_path
-    return pdf_path
+    pdf_bytes = Path(temp_path).read_bytes()
+    storage_key, local_vault_path = supabase_service.save_bytes(
+        user_uuid=str(note.user_id),
+        category="generated_pdfs",
+        filename=filename,
+        data=pdf_bytes,
+        content_type="application/pdf",
+    )
+    Path(temp_path).unlink(missing_ok=True)
+    note.storage_key = storage_key
+    note.pdf_path = local_vault_path
+    return local_vault_path
 
 
 @router.get("")
@@ -264,15 +276,16 @@ def download_note_pdf(
     if not note:
         raise HTTPException(status_code=404, detail="Generated notes not found.")
 
-    pdf_path = note.pdf_path
-    if not pdf_path or not Path(pdf_path).exists():
-        pdf_path = _build_pdf_for_note(note)
+    pdf_bytes = supabase_service.read_bytes(note.storage_key or "", note.pdf_path or "")
+    if not pdf_bytes:
+        _build_pdf_for_note(note)
         db.commit()
+        pdf_bytes = supabase_service.read_bytes(note.storage_key or "", note.pdf_path or "") or b""
 
     safe_name = f"{''.join(c if c.isalnum() or c in ('_', '-') else '_' for c in note.title[:45])}.pdf"
     disposition = "inline" if inline else "attachment"
-    return FileResponse(
-        path=pdf_path,
+    return Response(
+        content=pdf_bytes,
         media_type="application/pdf",
         headers={"Content-Disposition": f'{disposition}; filename="{safe_name}"'},
     )
@@ -287,8 +300,7 @@ def delete_note(
     note = db.query(GeneratedNote).filter(GeneratedNote.id == note_id, GeneratedNote.user_id == current_user.id).first()
     if not note:
         raise HTTPException(status_code=404, detail="Generated notes not found.")
-    if note.pdf_path:
-        Path(note.pdf_path).unlink(missing_ok=True)
+    supabase_service.delete_object(note.storage_key or "", note.pdf_path or "")
     db.delete(note)
     db.commit()
     return {"deleted": True, "id": note_id}

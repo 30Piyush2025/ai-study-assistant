@@ -49,15 +49,31 @@ export default function PlannerPage() {
   const [dailyHours, setDailyHours] = useState("3");
   const [defaultDiff, setDefaultDiff] = useState<"easy" | "medium" | "hard">("medium");
 
-  // Manual builder state
-  const [manualSubject, setManualSubject] = useState("Data Structures & Algorithms");
-  const [manualUnit, setManualUnit] = useState("Unit 1: Trees & Graphs");
-  const [manualTopics, setManualTopics] = useState<Array<{ title: string; difficulty: "easy" | "medium" | "hard" }>>([
-    { title: "Binary Search Trees & AVL Rotations", difficulty: "hard" },
-    { title: "BFS & DFS Graph Traversals", difficulty: "medium" },
+  // Multi-Subject / Multi-Unit Manual Builder State
+  const [manualSubjects, setManualSubjects] = useState<
+    Array<{
+      name: string;
+      units: Array<{
+        title: string;
+        topics: Array<{ title: string; difficulty: "easy" | "medium" | "hard" }>;
+      }>;
+    }>
+  >([
+    {
+      name: "Data Structures & Algorithms",
+      units: [
+        {
+          title: "Unit 1: Trees & Graphs",
+          topics: [
+            { title: "Binary Search Trees & AVL Rotations", difficulty: "hard" },
+            { title: "BFS & DFS Graph Traversals", difficulty: "medium" },
+          ],
+        },
+      ],
+    },
   ]);
-  const [newTopicTitle, setNewTopicTitle] = useState("");
-  const [newTopicDiff, setNewTopicDiff] = useState<"easy" | "medium" | "hard">("medium");
+  const [restWeekdays, setRestWeekdays] = useState<number[]>([]);
+  const [draftTopicInputs, setDraftTopicInputs] = useState<Record<string, { title: string; difficulty: "easy" | "medium" | "hard" }>>({});
 
   // Views & editing
   const [viewTab, setViewTab] = useState<"daily" | "weekly" | "calendar" | "topics">("daily");
@@ -118,8 +134,19 @@ export default function PlannerPage() {
         setActiveSyllabusId(res.syllabus.id);
         toast(`Generated ${res.schedule_summary.total_sessions} sessions (${res.schedule_summary.revision_days} revision days)!`, "success");
       } else if (inputMode === "manual") {
-        if (manualTopics.length === 0) {
-          toast("Add at least one topic.", "error");
+        const cleanedSubjects = manualSubjects
+          .map((s) => ({
+            name: s.name.trim() || "Core Subject",
+            units: s.units
+              .map((u) => ({
+                title: u.title.trim() || "Unit 1",
+                topics: u.topics.map((t) => ({ title: t.title, subtopics: [], difficulty: t.difficulty })),
+              }))
+              .filter((u) => u.topics.length > 0),
+          }))
+          .filter((s) => s.units.length > 0);
+        if (cleanedSubjects.length === 0) {
+          toast("Add at least one subject, unit, and topic.", "error");
           setSubmitting(false);
           return;
         }
@@ -130,21 +157,12 @@ export default function PlannerPage() {
             exam_date: examDate,
             daily_hours: Number(dailyHours),
             default_difficulty: defaultDiff,
-            subjects: [
-              {
-                name: manualSubject.trim() || "Core Subject",
-                units: [
-                  {
-                    title: manualUnit.trim() || "Unit 1",
-                    topics: manualTopics.map((t) => ({ title: t.title, subtopics: [], difficulty: t.difficulty })),
-                  },
-                ],
-              },
-            ],
+            subjects: cleanedSubjects,
+            rest_weekdays: restWeekdays,
           }
         );
         setActiveSyllabusId(res.syllabus.id);
-        toast(`Created manual plan with ${res.schedule_summary.total_sessions} sessions!`, "success");
+        toast(`Created multi-subject plan with ${res.schedule_summary.total_sessions} sessions!`, "success");
       } else {
         if (!rawText.trim()) {
           toast("Please paste your syllabus text.", "error");
@@ -159,6 +177,7 @@ export default function PlannerPage() {
             exam_date: examDate,
             daily_hours: Number(dailyHours),
             default_difficulty: defaultDiff,
+            rest_weekdays: restWeekdays,
           }
         );
         setActiveSyllabusId(res.syllabus.id);
@@ -375,64 +394,211 @@ export default function PlannerPage() {
               </div>
             )}
 
+            <div>
+              <label className="mb-1 block text-xs font-medium">Weekly Rest Days (Optional)</label>
+              <div className="flex flex-wrap gap-1.5">
+                {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((dayLbl, wIdx) => {
+                  const active = restWeekdays.includes(wIdx);
+                  return (
+                    <button
+                      key={dayLbl}
+                      type="button"
+                      onClick={() =>
+                        setRestWeekdays((prev) =>
+                          prev.includes(wIdx) ? prev.filter((d) => d !== wIdx) : [...prev, wIdx]
+                        )
+                      }
+                      className={cn(
+                        "rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors",
+                        active
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-secondary text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {dayLbl}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {inputMode === "manual" && (
               <div className="space-y-3 rounded-xl border border-border p-3">
-                <Input
-                  placeholder="Subject name"
-                  value={manualSubject}
-                  onChange={(e) => setManualSubject(e.target.value)}
-                />
-                <Input
-                  placeholder="Unit title"
-                  value={manualUnit}
-                  onChange={(e) => setManualUnit(e.target.value)}
-                />
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="Add topic..."
-                    value={newTopicTitle}
-                    onChange={(e) => setNewTopicTitle(e.target.value)}
-                  />
-                  <Select
-                    className="w-28"
-                    value={newTopicDiff}
-                    onChange={(e) => setNewTopicDiff(e.target.value as "easy" | "medium" | "hard")}
-                  >
-                    <option value="easy">Easy</option>
-                    <option value="medium">Medium</option>
-                    <option value="hard">Hard</option>
-                  </Select>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold">Subjects & Units</span>
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => {
-                      if (!newTopicTitle.trim()) return;
-                      setManualTopics((prev) => [...prev, { title: newTopicTitle.trim(), difficulty: newTopicDiff }]);
-                      setNewTopicTitle("");
-                    }}
+                    variant="outline"
+                    onClick={() =>
+                      setManualSubjects((prev) => [
+                        ...prev,
+                        {
+                          name: `Subject ${prev.length + 1}`,
+                          units: [{ title: "Unit 1: Core Topics", topics: [] }],
+                        },
+                      ])
+                    }
                   >
-                    <Plus className="h-4 w-4" />
+                    <Plus className="h-3.5 w-3.5" /> Add Subject
                   </Button>
                 </div>
-                <div className="space-y-1.5">
-                  {manualTopics.map((t, idx) => (
-                    <div key={idx} className="flex items-center justify-between rounded-lg bg-secondary px-2.5 py-1.5 text-xs">
-                      <span>{t.title}</span>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={t.difficulty === "hard" ? "danger" : t.difficulty === "easy" ? "success" : "indigo"}>
-                          {t.difficulty}
-                        </Badge>
+
+                {manualSubjects.map((subj, sIdx) => (
+                  <div key={sIdx} className="space-y-2.5 rounded-xl border border-border/80 bg-secondary/20 p-2.5">
+                    <div className="flex items-center gap-2">
+                      <Input
+                        placeholder="Subject name"
+                        value={subj.name}
+                        onChange={(e) => {
+                          const next = [...manualSubjects];
+                          next[sIdx] = { ...subj, name: e.target.value };
+                          setManualSubjects(next);
+                        }}
+                      />
+                      {manualSubjects.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => setManualTopics((prev) => prev.filter((_, i) => i !== idx))}
+                          onClick={() => setManualSubjects((prev) => prev.filter((_, i) => i !== sIdx))}
                           className="text-muted-foreground hover:text-[#C04A44]"
+                          title="Remove subject"
                         >
-                          <X className="h-3.5 w-3.5" />
+                          <X className="h-4 w-4" />
                         </button>
-                      </div>
+                      )}
                     </div>
-                  ))}
-                </div>
+
+                    {subj.units.map((unit, uIdx) => {
+                      const key = `${sIdx}-${uIdx}`;
+                      const draft = draftTopicInputs[key] || { title: "", difficulty: "medium" as const };
+                      return (
+                        <div key={uIdx} className="space-y-2 rounded-lg border border-border/70 bg-card p-2.5">
+                          <div className="flex items-center gap-2">
+                            <Input
+                              placeholder="Unit title"
+                              value={unit.title}
+                              onChange={(e) => {
+                                const next = [...manualSubjects];
+                                next[sIdx].units[uIdx] = { ...unit, title: e.target.value };
+                                setManualSubjects(next);
+                              }}
+                            />
+                            {subj.units.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = [...manualSubjects];
+                                  next[sIdx].units = next[sIdx].units.filter((_, i) => i !== uIdx);
+                                  setManualSubjects(next);
+                                }}
+                                className="text-muted-foreground hover:text-[#C04A44]"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex gap-1.5">
+                            <Input
+                              placeholder="Add topic..."
+                              value={draft.title}
+                              onChange={(e) =>
+                                setDraftTopicInputs((prev) => ({
+                                  ...prev,
+                                  [key]: { ...draft, title: e.target.value },
+                                }))
+                              }
+                            />
+                            <Select
+                              className="w-24"
+                              value={draft.difficulty}
+                              onChange={(e) =>
+                                setDraftTopicInputs((prev) => ({
+                                  ...prev,
+                                  [key]: { ...draft, difficulty: e.target.value as "easy" | "medium" | "hard" },
+                                }))
+                              }
+                            >
+                              <option value="easy">Easy</option>
+                              <option value="medium">Medium</option>
+                              <option value="hard">Hard</option>
+                            </Select>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => {
+                                if (!draft.title.trim()) return;
+                                const next = [...manualSubjects];
+                                next[sIdx].units[uIdx].topics = [
+                                  ...unit.topics,
+                                  { title: draft.title.trim(), difficulty: draft.difficulty },
+                                ];
+                                setManualSubjects(next);
+                                setDraftTopicInputs((prev) => ({
+                                  ...prev,
+                                  [key]: { title: "", difficulty: draft.difficulty },
+                                }));
+                              }}
+                            >
+                              <Plus className="h-4 w-4" />
+                            </Button>
+                          </div>
+
+                          <div className="space-y-1">
+                            {unit.topics.map((t, tIdx) => (
+                              <div
+                                key={tIdx}
+                                className="flex items-center justify-between rounded-lg bg-secondary px-2.5 py-1 text-xs"
+                              >
+                                <span>{t.title}</span>
+                                <div className="flex items-center gap-2">
+                                  <Badge
+                                    variant={
+                                      t.difficulty === "hard"
+                                        ? "danger"
+                                        : t.difficulty === "easy"
+                                        ? "success"
+                                        : "indigo"
+                                    }
+                                  >
+                                    {t.difficulty}
+                                  </Badge>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = [...manualSubjects];
+                                      next[sIdx].units[uIdx].topics = unit.topics.filter((_, i) => i !== tIdx);
+                                      setManualSubjects(next);
+                                    }}
+                                    className="text-muted-foreground hover:text-[#C04A44]"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        const next = [...manualSubjects];
+                        next[sIdx].units.push({
+                          title: `Unit ${subj.units.length + 1}: New Unit`,
+                          topics: [],
+                        });
+                        setManualSubjects(next);
+                      }}
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Unit to {subj.name || "Subject"}
+                    </Button>
+                  </div>
+                ))}
               </div>
             )}
 

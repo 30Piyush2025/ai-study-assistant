@@ -36,11 +36,12 @@ logging.basicConfig(
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    db = SessionLocal()
-    try:
-        get_or_create_default_user(db)
-    finally:
-        db.close()
+    if not settings.is_production:
+        db = SessionLocal()
+        try:
+            get_or_create_default_user(db)
+        finally:
+            db.close()
     yield
 
 
@@ -83,5 +84,8 @@ def health_check():
         "status": "healthy",
         "service": settings.APP_NAME,
         "version": settings.APP_VERSION,
+        "environment": settings.ENVIRONMENT,
+        "database_backend": "supabase_postgres" if settings.is_postgres else "sqlite",
+        "supabase_storage_enabled": settings.is_supabase_configured,
         "ai_provider": ai_info,
     }
