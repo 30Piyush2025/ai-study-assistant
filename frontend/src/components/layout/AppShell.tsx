@@ -16,6 +16,7 @@ import {
   CheckSquare,
   Layers,
   TrendingUp,
+  Timer,
   Settings,
   PanelLeftClose,
   PanelLeftOpen,
@@ -32,7 +33,7 @@ import { useTheme } from "./ThemeProvider";
 import { api, getAuthToken, setAuthToken } from "@/lib/api";
 import { UserSettingsData, User } from "@/lib/types";
 
-const PUBLIC_ROUTES = ["/", "/login", "/signup"];
+const PUBLIC_ROUTES = ["/", "/features", "/workflow", "/notes-showcase", "/tracking", "/login", "/signup"];
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -46,6 +47,7 @@ const NAV_ITEMS = [
   { href: "/quiz", label: "Quiz Generator", icon: CheckSquare },
   { href: "/flashcards", label: "Flashcards", icon: Layers },
   { href: "/progress", label: "Progress Tracker", icon: TrendingUp },
+  { href: "/focus", label: "Focus Studio", icon: Timer },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

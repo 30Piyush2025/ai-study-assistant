@@ -36,6 +36,7 @@ import {
 import { api, getAuthToken } from "@/lib/api";
 import { DashboardData } from "@/lib/types";
 import { Card, Badge, ProgressBar, Button, EmptyState, useToast } from "@/components/ui/primitives";
+import { ScrollReveal } from "@/components/ui/ScrollEffects";
 import { formatDate } from "@/lib/utils";
 
 export default function DashboardPage() {
@@ -189,7 +190,7 @@ export default function DashboardPage() {
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-3">
             <Link
-              href="/progress"
+              href="/focus"
               className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-[#4F46E5] shadow-sm transition-all duration-200 hover:bg-indigo-50 active:scale-[0.98]"
             >
               <Play className="h-4 w-4 fill-current" />
@@ -396,7 +397,7 @@ export default function DashboardPage() {
       </section>
 
       {/* 4. 8-Card Bento Grid Quick Study Tool Launchers */}
-      <section className="flex flex-col gap-4">
+      <ScrollReveal className="flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <h3 className="font-heading text-lg font-bold text-foreground">
             Quick Study Tool Launchers
@@ -430,10 +431,10 @@ export default function DashboardPage() {
             );
           })}
         </div>
-      </section>
+      </ScrollReveal>
 
       {/* 5. Bottom 3-Column Activity Bento Row */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <ScrollReveal delay={0.08} className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -550,7 +551,7 @@ export default function DashboardPage() {
             </div>
           )}
         </Card>
-      </section>
+      </ScrollReveal>
     </div>
   );
 }
