@@ -460,7 +460,7 @@ export default function PlannerPage() {
                         <button
                           type="button"
                           onClick={() => setManualSubjects((prev) => prev.filter((_, i) => i !== sIdx))}
-                          className="text-muted-foreground hover:text-[#C04A44]"
+                          className="text-muted-foreground hover:text-rose-600"
                           title="Remove subject"
                         >
                           <X className="h-4 w-4" />
@@ -491,7 +491,7 @@ export default function PlannerPage() {
                                   next[sIdx].units = next[sIdx].units.filter((_, i) => i !== uIdx);
                                   setManualSubjects(next);
                                 }}
-                                className="text-muted-foreground hover:text-[#C04A44]"
+                                className="text-muted-foreground hover:text-rose-600"
                               >
                                 <X className="h-3.5 w-3.5" />
                               </button>
@@ -570,7 +570,7 @@ export default function PlannerPage() {
                                       next[sIdx].units[uIdx].topics = unit.topics.filter((_, i) => i !== tIdx);
                                       setManualSubjects(next);
                                     }}
-                                    className="text-muted-foreground hover:text-[#C04A44]"
+                                    className="text-muted-foreground hover:text-rose-600"
                                   >
                                     <X className="h-3.5 w-3.5" />
                                   </button>
@@ -633,7 +633,7 @@ export default function PlannerPage() {
                       onClick={() => deleteSyllabus(activeSyllabus.id)}
                       title="Delete Plan"
                     >
-                      <Trash2 className="h-4 w-4 text-[#C04A44]" />
+                      <Trash2 className="h-4 w-4 text-rose-600 dark:text-rose-400" />
                     </Button>
                   )}
                 </div>
@@ -694,7 +694,7 @@ export default function PlannerPage() {
                               className="flex items-center gap-2.5 text-left text-sm"
                             >
                               {t.is_completed ? (
-                                <CheckCircle2 className="h-4 w-4 shrink-0 text-[#2F7D63]" />
+                                <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
                               ) : (
                                 <Circle className="h-4 w-4 shrink-0 text-muted-foreground" />
                               )}
@@ -734,7 +734,7 @@ export default function PlannerPage() {
                       key={d}
                       className={cn(
                         "rounded-xl border p-3",
-                        hasRevision ? "border-[#B4761E]/35 bg-[#B4761E]/5" : "border-border"
+                        hasRevision ? "border-amber-500/35 bg-amber-500/5" : "border-border"
                       )}
                     >
                       <div className="mb-2 flex items-center justify-between text-xs font-semibold">
@@ -787,9 +787,9 @@ export default function PlannerPage() {
                             }
                           >
                             {item.status === "completed" ? (
-                              <CheckCircle2 className="h-5 w-5 text-[#2F7D63]" />
+                              <CheckCircle2 className="h-5 w-5 text-teal-600 dark:text-teal-400" />
                             ) : item.status === "missed" ? (
-                              <AlertTriangle className="h-5 w-5 text-[#C04A44]" />
+                              <AlertTriangle className="h-5 w-5 text-rose-600 dark:text-rose-400" />
                             ) : (
                               <Circle className="h-5 w-5 text-muted-foreground" />
                             )}

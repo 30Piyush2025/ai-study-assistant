@@ -187,7 +187,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => handleClearKey("gemini")}
-                    className="text-[11px] text-[#C04A44] hover:underline"
+                    className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline"
                   >
                     Clear custom key
                   </button>
@@ -209,7 +209,7 @@ export default function SettingsPage() {
                   <button
                     type="button"
                     onClick={() => handleClearKey("groq")}
-                    className="text-[11px] text-[#C04A44] hover:underline"
+                    className="text-[11px] text-rose-600 dark:text-rose-400 hover:underline"
                   >
                     Clear custom key
                   </button>
@@ -268,7 +268,7 @@ export default function SettingsPage() {
       {/* Student Profile & JWT Account Auth */}
       <Card className="h-fit p-6 lg:col-span-5">
         <div className="mb-4 flex items-center gap-2">
-          <UserCheck className="h-5 w-5 text-[#2F7D63]" />
+          <UserCheck className="h-5 w-5 text-teal-600 dark:text-teal-400" />
           <div>
             <h2 className="text-base font-semibold">Student Account</h2>
             <p className="text-xs text-muted-foreground">

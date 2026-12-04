@@ -19,13 +19,13 @@ export function Button({
 }: ButtonProps) {
   const variants = {
     primary:
-      "bg-primary text-primary-foreground hover:opacity-90 shadow-sm disabled:opacity-50",
+      "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm disabled:opacity-50",
     secondary:
       "bg-secondary text-secondary-foreground hover:bg-secondary/80 disabled:opacity-50",
     outline:
-      "border border-border bg-card hover:bg-accent text-foreground disabled:opacity-50",
-    ghost: "bg-transparent hover:bg-accent text-foreground disabled:opacity-50",
-    danger: "bg-[#B8453E] text-white hover:bg-[#A33A34] disabled:opacity-50",
+      "border border-border bg-card hover:bg-accent hover:text-accent-foreground text-foreground shadow-sm disabled:opacity-50",
+    ghost: "bg-transparent hover:bg-accent hover:text-accent-foreground text-foreground disabled:opacity-50",
+    danger: "bg-rose-600 text-white hover:bg-rose-700 shadow-sm disabled:opacity-50",
   };
   const sizes = {
     sm: "h-8 px-3 text-xs rounded-lg",
@@ -35,7 +35,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-2 font-medium transition-all active:scale-[0.98] disabled:pointer-events-none",
+        "inline-flex items-center justify-center gap-2 font-semibold transition-all duration-200 active:scale-[0.98] disabled:pointer-events-none",
         variants[variant],
         sizes[size],
         className
@@ -47,7 +47,7 @@ export function Button({
   );
 }
 
-/* ---------------- Card ---------------- */
+/* ---------------- Card (Stitch Academic Bento Card) ---------------- */
 export function Card({
   className,
   children,
@@ -58,7 +58,7 @@ export function Card({
   return (
     <div
       className={cn(
-        "rounded-2xl border border-border bg-card text-card-foreground shadow-sm",
+        "rounded-xl border border-border/80 bg-card text-card-foreground shadow-sm transition-shadow",
         className
       )}
     >
@@ -78,16 +78,16 @@ export function Badge({
   className?: string;
 }) {
   const styles = {
-    default: "bg-secondary text-secondary-foreground",
-    success: "bg-[#2F7D63]/10 text-[#24634E] dark:text-[#78C9AC] border-[#2F7D63]/20",
-    warning: "bg-[#B4761E]/10 text-[#8F5C13] dark:text-[#E2AD5E] border-[#B4761E]/20",
-    danger: "bg-[#C04A44]/10 text-[#9B3732] dark:text-[#E68B86] border-[#C04A44]/20",
+    default: "bg-secondary text-secondary-foreground border-border/60",
+    success: "bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/20",
+    warning: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
+    danger: "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20",
     indigo: "bg-primary/10 text-primary border-primary/20",
   };
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold",
         styles[variant],
         className
       )}
@@ -103,7 +103,7 @@ export function ProgressBar({ value, className }: { value: number; className?: s
   return (
     <div className={cn("h-2 w-full overflow-hidden rounded-full bg-secondary", className)}>
       <div
-        className="h-full rounded-full bg-gradient-to-r from-[#C96442] to-[#D9825B] transition-all duration-500"
+        className="h-full rounded-full bg-gradient-to-r from-primary via-indigo-500 to-teal-500 transition-all duration-500"
         style={{ width: `${pct}%` }}
       />
     </div>
@@ -115,7 +115,7 @@ export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInp
   return (
     <input
       className={cn(
-        "flex h-10 w-full rounded-xl border border-input bg-card px-3.5 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        "flex h-10 w-full rounded-xl border border-input bg-background/70 px-3.5 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25",
         className
       )}
       {...props}
@@ -130,7 +130,7 @@ export function Textarea({
   return (
     <textarea
       className={cn(
-        "flex min-h-[100px] w-full rounded-xl border border-input bg-card px-3.5 py-2.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        "flex min-h-[100px] w-full rounded-xl border border-input bg-background/70 px-3.5 py-2.5 text-sm placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25",
         className
       )}
       {...props}
@@ -142,7 +142,7 @@ export function Select({ className, children, ...props }: React.SelectHTMLAttrib
   return (
     <select
       className={cn(
-        "flex h-10 w-full rounded-xl border border-input bg-card px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40",
+        "flex h-10 w-full rounded-xl border border-input bg-background/70 px-3 py-2 text-sm focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25",
         className
       )}
       {...props}
@@ -165,11 +165,11 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-card/50 px-6 py-12 text-center">
-      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/60 px-6 py-12 text-center shadow-sm">
+      <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
         {icon}
       </div>
-      <h3 className="text-base font-semibold">{title}</h3>
+      <h3 className="font-heading text-base font-bold">{title}</h3>
       <p className="mt-1 max-w-md text-sm text-muted-foreground">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -207,15 +207,19 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             key={item.id}
             className={cn(
               "flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm shadow-lg backdrop-blur-md",
-              item.type === "success" && "border-[#2F7D63]/30 bg-card/95 text-foreground",
-              item.type === "error" && "border-[#C04A44]/30 bg-card/95 text-foreground",
+              item.type === "success" && "border-teal-500/30 bg-card/95 text-foreground",
+              item.type === "error" && "border-rose-500/30 bg-card/95 text-foreground",
               item.type === "info" && "border-border bg-card/95 text-foreground"
             )}
           >
-            {item.type === "success" && <CheckCircle2 className="h-4 w-4 shrink-0 text-[#2F7D63] dark:text-[#78C9AC]" />}
-            {item.type === "error" && <AlertCircle className="h-4 w-4 shrink-0 text-[#C04A44] dark:text-[#E68B86]" />}
+            {item.type === "success" && (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
+            )}
+            {item.type === "error" && (
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+            )}
             {item.type === "info" && <Info className="h-4 w-4 shrink-0 text-primary" />}
-            <span className="flex-1">{item.message}</span>
+            <span className="flex-1 font-medium">{item.message}</span>
             <button
               onClick={() => setItems((prev) => prev.filter((x) => x.id !== item.id))}
               className="opacity-70 hover:opacity-100"

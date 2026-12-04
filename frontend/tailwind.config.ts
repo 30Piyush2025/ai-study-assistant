@@ -10,9 +10,11 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["var(--font-inter)", "system-ui", "sans-serif"],
-        hand: ["var(--font-patrick)", "var(--font-caveat)", "cursive"],
-        caveat: ["var(--font-caveat)", "cursive"],
+        sans: ['"Inter"', "system-ui", "-apple-system", "sans-serif"],
+        heading: ['"Plus Jakarta Sans"', '"Inter"', "system-ui", "sans-serif"],
+        display: ['"Plus Jakarta Sans"', '"Inter"', "system-ui", "sans-serif"],
+        hand: ['"PatrickHandLocal"', '"CaveatLocal"', "cursive"],
+        caveat: ['"CaveatLocal"', "cursive"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -42,6 +44,12 @@ const config: Config = {
         },
         sidebar: {
           DEFAULT: "hsl(var(--sidebar))",
+        },
+        teal: {
+          studio: "#0D9488",
+        },
+        amber: {
+          studio: "#F59E0B",
         },
       },
       borderRadius: {

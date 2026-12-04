@@ -245,7 +245,7 @@ export default function FlashcardsPage() {
                           e.stopPropagation();
                           deleteCard(current.id);
                         }}
-                        className="text-muted-foreground hover:text-[#C04A44]"
+                        className="text-muted-foreground hover:text-rose-600"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -307,7 +307,7 @@ export default function FlashcardsPage() {
                   size="sm"
                   onClick={() => reviewCard({ quality: 2, label: "SM-2: Again (review tomorrow)" })}
                 >
-                  <RotateCcw className="h-3.5 w-3.5 text-[#C04A44]" /> Again (1d)
+                  <RotateCcw className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" /> Again (1d)
                 </Button>
                 <Button
                   variant="outline"

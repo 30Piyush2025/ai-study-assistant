@@ -18,43 +18,44 @@
   font-display: swap;
 }
 
+/* Google Stitch Design System: Academic Bento Studio (#4F46E5 Primary, #0D9488 Secondary, #F59E0B Tertiary) */
 :root {
-  --background: 45 29% 97%;
-  --foreground: 30 8% 12%;
+  --background: 240 14% 97%;
+  --foreground: 222 47% 11%;
   --card: 0 0% 100%;
-  --card-foreground: 30 8% 12%;
-  --sidebar: 42 20% 94%;
-  --primary: 15 55% 51%;
+  --card-foreground: 222 47% 11%;
+  --sidebar: 0 0% 100%;
+  --primary: 243 75% 59%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 40 16% 93%;
-  --secondary-foreground: 30 8% 15%;
-  --muted: 40 15% 93%;
-  --muted-foreground: 30 6% 44%;
-  --accent: 40 18% 91%;
-  --accent-foreground: 30 8% 12%;
-  --border: 38 15% 87%;
-  --input: 38 15% 85%;
-  --ring: 15 55% 51%;
+  --secondary: 220 20% 95%;
+  --secondary-foreground: 222 47% 16%;
+  --muted: 220 18% 94%;
+  --muted-foreground: 215 16% 47%;
+  --accent: 243 75% 96%;
+  --accent-foreground: 243 75% 46%;
+  --border: 214 32% 91%;
+  --input: 214 32% 88%;
+  --ring: 243 75% 59%;
   --radius: 0.75rem;
 }
 
 .dark {
-  --background: 30 5% 13%;
-  --foreground: 40 15% 92%;
-  --card: 30 5% 17%;
-  --card-foreground: 40 15% 92%;
-  --sidebar: 30 5% 10%;
-  --primary: 15 62% 60%;
+  --background: 244 32% 10%;
+  --foreground: 210 40% 96%;
+  --card: 222 47% 11%;
+  --card-foreground: 210 40% 96%;
+  --sidebar: 222 47% 10%;
+  --primary: 239 84% 67%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 30 5% 21%;
-  --secondary-foreground: 40 15% 92%;
-  --muted: 30 5% 20%;
-  --muted-foreground: 35 8% 64%;
-  --accent: 30 5% 23%;
-  --accent-foreground: 40 15% 92%;
-  --border: 30 5% 25%;
-  --input: 30 5% 25%;
-  --ring: 15 62% 60%;
+  --secondary: 217 33% 17%;
+  --secondary-foreground: 210 40% 96%;
+  --muted: 217 33% 17%;
+  --muted-foreground: 215 20% 65%;
+  --accent: 217 33% 20%;
+  --accent-foreground: 210 40% 96%;
+  --border: 217 33% 20%;
+  --input: 217 33% 22%;
+  --ring: 239 84% 67%;
 }
 
 * {
@@ -64,37 +65,72 @@
 body {
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
   font-feature-settings: "rlig" 1, "calt" 1;
 }
 
-/* Realistic Notebook Paper Surfaces for Handwritten Notes */
+h1,
+h2,
+h3,
+h4,
+.font-heading,
+.font-display {
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+}
+
+.bento-card {
+  border-radius: 0.75rem;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.bento-card:hover {
+  transform: translateY(-2px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Realistic Notebook Paper Surfaces for Handwritten Notes (Stitch Notes Studio) */
 .notebook-paper-ruled {
-  background-color: #fffdf7;
+  background-color: #fdfbf7;
   background-image:
-    linear-gradient(90deg, transparent 58px, #f29494 58px, #f29494 60px, transparent 60px),
-    repeating-linear-gradient(to bottom, transparent, transparent 27px, #d3e3f8 27px, #d3e3f8 28px);
-  background-size: 100% 100%, 100% 28px;
+    linear-gradient(90deg, transparent 62px, rgba(239, 68, 68, 0.38) 62px, rgba(239, 68, 68, 0.38) 64px, transparent 64px),
+    repeating-linear-gradient(to bottom, transparent, transparent 30px, rgba(148, 163, 184, 0.28) 30px, rgba(148, 163, 184, 0.28) 31px);
+  background-size: 100% 100%, 100% 31px;
+  background-position: 0 0, 0 24px;
 }
 
 .notebook-paper-grid {
-  background-color: #fffdf9;
+  background-color: #fdfbf7;
   background-image:
-    linear-gradient(90deg, transparent 58px, #f2a2a2 58px, #f2a2a2 60px, transparent 60px),
-    linear-gradient(to right, #e2ecf8 1px, transparent 1px),
-    linear-gradient(to bottom, #e2ecf8 1px, transparent 1px);
-  background-size: 100% 100%, 22px 22px, 22px 22px;
+    linear-gradient(90deg, transparent 62px, rgba(239, 68, 68, 0.32) 62px, rgba(239, 68, 68, 0.32) 64px, transparent 64px),
+    linear-gradient(to right, rgba(148, 163, 184, 0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.22) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px, 24px 24px;
 }
 
 .notebook-paper-plain {
-  background-color: #fffdf8;
+  background-color: #fdfbf7;
 }
 
 .font-hand-body {
-  font-family: "PatrickHandLocal", "Comic Sans MS", cursive, sans-serif;
+  font-family: "PatrickHandLocal", "Patrick Hand", "Comic Sans MS", cursive, sans-serif;
 }
 
 .font-hand-heading {
-  font-family: "CaveatLocal", "PatrickHandLocal", cursive, sans-serif;
+  font-family: "CaveatLocal", "Caveat", "PatrickHandLocal", cursive, sans-serif;
+}
+
+.hand-drawn-box {
+  border: 2px solid currentColor;
+  border-radius: 12px 4px 14px 6px / 6px 14px 4px 12px;
+  background-color: rgba(255, 255, 255, 0.45);
 }
 
 .perspective-1000 {

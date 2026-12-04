@@ -88,7 +88,7 @@ export default function VideoLecturesPage() {
         {/* Left: Video URL Extractor */}
         <Card className="h-fit p-5 lg:col-span-5">
           <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#C04A44]/10 text-[#C04A44]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
               <Youtube className="h-5 w-5" />
             </div>
             <div>
@@ -180,7 +180,7 @@ export default function VideoLecturesPage() {
                         </Button>
                       </Link>
                       <Button variant="ghost" size="sm" onClick={() => handleDelete(vid.id)}>
-                        <Trash2 className="h-3.5 w-3.5 text-[#C04A44]" />
+                        <Trash2 className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
                       </Button>
                     </div>
                   </div>

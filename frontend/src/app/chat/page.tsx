@@ -237,7 +237,7 @@ export default function ChatPage() {
                   )}
 
                   {msg.role === "assistant" && msg.grounded === false && (
-                    <div className="flex items-center gap-1.5 text-xs text-[#B4761E] dark:text-[#E2AD5E]">
+                    <div className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
                       <AlertCircle className="h-3.5 w-3.5" /> Insufficient source coverage in uploaded documents
                     </div>
                   )}

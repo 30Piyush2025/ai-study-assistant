@@ -212,21 +212,30 @@ export default function NotesStudioPage() {
       : activePaper === "plain"
       ? "notebook-paper-plain"
       : "notebook-paper-ruled";
-  const inkTextClass = activeInk === "black" ? "text-slate-900" : "text-blue-900";
+  const inkTextClass = activeInk === "black" ? "text-[#1F2937]" : "text-[#1E3A8A]";
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
-      {/* Left Studio Controls */}
-      <div className="space-y-4 lg:col-span-4">
-        <Card className="p-5">
-          <div className="mb-3 flex items-center gap-2">
-            <PenTool className="h-4.5 w-4.5 text-primary" />
-            <h2 className="text-base font-semibold">Handwritten Notes Studio</h2>
+    <div className="flex flex-col items-start gap-6 lg:flex-row">
+      {/* Left Pane: Stitch Studio Controls (~380px) + Saved Notes Library */}
+      <div className="w-full shrink-0 space-y-5 lg:w-[380px]">
+        <Card className="p-6 shadow-sm">
+          <div className="mb-5 flex items-center justify-between">
+            <div>
+              <h2 className="font-heading text-lg font-bold text-foreground">Studio Controls</h2>
+              <p className="text-xs text-muted-foreground">
+                Configure your AI handwritten study sheet
+              </p>
+            </div>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+              <PenTool className="h-4 w-4" />
+            </div>
           </div>
 
-          <form onSubmit={handleGenerate} className="space-y-3.5">
+          <form onSubmit={handleGenerate} className="space-y-4">
             <div>
-              <label className="mb-1 block text-xs font-medium">Source Document</label>
+              <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                Source Document
+              </label>
               <Select value={documentId} onChange={(e) => setDocumentId(e.target.value)}>
                 <option value="">— Paste custom study text below —</option>
                 {docs.map((d) => (
@@ -239,7 +248,9 @@ export default function NotesStudioPage() {
 
             {!documentId && (
               <div>
-                <label className="mb-1 block text-xs font-medium">Paste Study Content</label>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                  Paste Study Content
+                </label>
                 <Textarea
                   rows={4}
                   placeholder="Paste chapter notes, definitions, or formulas..."
@@ -251,7 +262,9 @@ export default function NotesStudioPage() {
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="mb-1 block text-xs font-medium">Title (Optional)</label>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                  Topic / Title
+                </label>
                 <Input
                   placeholder="Auto from source"
                   value={title}
@@ -259,71 +272,142 @@ export default function NotesStudioPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium">Subject</label>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                  Subject
+                </label>
                 <Input value={subject} onChange={(e) => setSubject(e.target.value)} />
               </div>
             </div>
 
+            {/* Stitch Segmented Mode Pills */}
             <div>
-              <label className="mb-1 block text-xs font-medium">Note Mode</label>
-              <Select
-                value={noteMode}
-                onChange={(e) => setNoteMode(e.target.value as "diagram_theory" | "theory_only" | "diagram_only")}
-              >
-                <option value="diagram_theory">Diagram + Theory</option>
-                <option value="theory_only">Theory Only</option>
-                <option value="diagram_only">Diagram Only</option>
-              </Select>
+              <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                Content Mode
+              </label>
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-secondary p-1">
+                {(
+                  [
+                    ["diagram_theory", "Diagram + Theory"],
+                    ["theory_only", "Theory Only"],
+                    ["diagram_only", "Diagram Only"],
+                  ] as const
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setNoteMode(val)}
+                    className={cn(
+                      "rounded-lg px-2 py-2 text-[11px] font-semibold transition-all",
+                      noteMode === val
+                        ? "bg-card text-primary shadow-sm"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-medium">Detail Level</label>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                  Detail Level
+                </label>
                 <Select
                   value={detailLevel}
                   onChange={(e) => setDetailLevel(e.target.value as "short" | "detailed")}
                 >
-                  <option value="short">Short Revision Notes</option>
+                  <option value="short">Short Revision</option>
                   <option value="detailed">Detailed Notes</option>
                 </Select>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-medium">Language</label>
-                <Select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value as "English" | "Hinglish")}
-                >
-                  <option value="English">English</option>
-                  <option value="Hinglish">Hinglish</option>
-                </Select>
+                <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                  Language
+                </label>
+                <div className="grid grid-cols-2 rounded-xl bg-secondary p-1">
+                  {(["English", "Hinglish"] as const).map((langOpt) => (
+                    <button
+                      key={langOpt}
+                      type="button"
+                      onClick={() => setLanguage(langOpt)}
+                      className={cn(
+                        "rounded-lg py-1.5 text-xs font-semibold transition-all",
+                        language === langOpt
+                          ? "bg-card text-primary shadow-sm"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {langOpt}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="mb-1 block text-xs font-medium">Paper Style</label>
-                <Select
-                  value={paperStyle}
-                  onChange={(e) => setPaperStyle(e.target.value as "ruled" | "plain" | "grid")}
-                >
-                  <option value="ruled">Ruled Paper</option>
-                  <option value="plain">Plain Paper</option>
-                  <option value="grid">Grid Paper</option>
-                </Select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium">Ink Colour</label>
-                <Select
-                  value={inkColor}
-                  onChange={(e) => setInkColor(e.target.value as "blue" | "black")}
-                >
-                  <option value="blue">Blue Pen</option>
-                  <option value="black">Black Pen</option>
-                </Select>
+            {/* Stitch Visual Paper Style Selector */}
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                Paper Style
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ["ruled", "Ruled"],
+                    ["grid", "Grid"],
+                    ["plain", "Plain"],
+                  ] as const
+                ).map(([val, lbl]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setPaperStyle(val)}
+                    className={cn(
+                      "flex flex-col items-center gap-1 rounded-xl border p-2.5 text-xs transition-all",
+                      paperStyle === val
+                        ? "border-2 border-primary bg-primary/5 font-bold text-primary"
+                        : "border-border bg-background/60 font-medium text-muted-foreground hover:bg-secondary"
+                    )}
+                  >
+                    <span className="text-[11px] uppercase tracking-wider">{lbl}</span>
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="space-y-1.5 rounded-xl border border-border p-3 text-xs">
+            {/* Stitch Pen Ink Swatches */}
+            <div className="flex items-center justify-between rounded-xl bg-background/70 px-3.5 py-2.5">
+              <span className="text-xs font-semibold text-foreground/80">Pen Ink Color</span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setInkColor("blue")}
+                  title="Midnight Blue Ink"
+                  aria-label="Midnight Blue Ink"
+                  className={cn(
+                    "h-7 w-7 rounded-full bg-[#1E3A8A] transition-all",
+                    inkColor === "blue"
+                      ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
+                      : "opacity-75 hover:opacity-100"
+                  )}
+                />
+                <button
+                  type="button"
+                  onClick={() => setInkColor("black")}
+                  title="Charcoal Black Ink"
+                  aria-label="Charcoal Black Ink"
+                  className={cn(
+                    "h-7 w-7 rounded-full bg-[#1F2937] transition-all",
+                    inkColor === "black"
+                      ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
+                      : "opacity-75 hover:opacity-100"
+                  )}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-border/80 bg-background/50 p-3 text-xs">
               <div className="mb-1 font-semibold text-muted-foreground">Notebook Enhancements</div>
               {[
                 ["Highlight important keywords", highlightKeywords, setHighlightKeywords],
@@ -339,7 +423,7 @@ export default function NotesStudioPage() {
                     type="checkbox"
                     checked={checked as boolean}
                     onChange={(e) => (setter as (v: boolean) => void)(e.target.checked)}
-                    className="rounded border-border accent-primary"
+                    className="rounded border-border text-primary accent-primary"
                   />
                   <span>{lbl as string}</span>
                 </label>
@@ -348,19 +432,21 @@ export default function NotesStudioPage() {
 
             <Button type="submit" className="w-full" disabled={generating}>
               <Sparkles className="h-4 w-4" />
-              {generating ? "Crafting Handwritten Notes..." : "Generate Handwritten Notes"}
+              {generating ? "Crafting Handwritten Notes..." : "Generate Notes"}
             </Button>
           </form>
         </Card>
 
         {/* Saved Notes Library */}
-        <Card className="p-4">
-          <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
+        <Card className="p-5">
+          <div className="mb-3 flex items-center gap-2 font-heading text-sm font-bold">
             <BookMarked className="h-4 w-4 text-primary" />
             My Notes Library ({library.length})
           </div>
           {library.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Generated notes appear here automatically.</p>
+            <p className="text-xs text-muted-foreground">
+              Generated notes appear here automatically.
+            </p>
           ) : (
             <div className="max-h-72 space-y-2 overflow-y-auto">
               {library.map((n) => (
@@ -371,10 +457,10 @@ export default function NotesStudioPage() {
                     setEditMode(false);
                   }}
                   className={cn(
-                    "flex cursor-pointer items-center justify-between rounded-xl border p-2.5 text-xs transition-colors",
+                    "flex cursor-pointer items-center justify-between rounded-xl border p-2.5 text-xs transition-all",
                     activeNote?.id === n.id
                       ? "border-primary bg-primary/10"
-                      : "border-border hover:bg-accent/50"
+                      : "border-border/80 bg-background/60 hover:bg-secondary"
                   )}
                 >
                   <div className="min-w-0">
@@ -388,7 +474,7 @@ export default function NotesStudioPage() {
                       e.stopPropagation();
                       deleteNote(n.id);
                     }}
-                    className="p-1 text-muted-foreground hover:text-[#C04A44]"
+                    className="p-1 text-muted-foreground hover:text-rose-600"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -399,8 +485,8 @@ export default function NotesStudioPage() {
         </Card>
       </div>
 
-      {/* Right Notebook Preview & Editor */}
-      <div className="space-y-4 lg:col-span-8">
+      {/* Right Pane: Live Notebook Preview & Editor */}
+      <div className="min-w-0 flex-1 space-y-4">
         {!activeNote || !sc ? (
           <EmptyState
             icon={<PenTool className="h-6 w-6" />}

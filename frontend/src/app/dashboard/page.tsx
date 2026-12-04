@@ -21,6 +21,8 @@ import {
   Sparkles,
   BookOpen,
   History,
+  Play,
+  Upload,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -67,7 +69,10 @@ export default function DashboardPage() {
     const nextStatus = currentStatus === "completed" ? "pending" : "completed";
     try {
       await api.patch(`/api/schedule/${id}`, { status: nextStatus });
-      toast(nextStatus === "completed" ? "Study session marked completed!" : "Marked pending.", "success");
+      toast(
+        nextStatus === "completed" ? "Study session marked completed!" : "Marked pending.",
+        "success"
+      );
       loadDashboard();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to update session", "error");
@@ -76,10 +81,13 @@ export default function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {[1, 2, 3, 4].map((i) => (
-          <Card key={i} className="h-28 animate-pulse bg-card/60 p-5" />
-        ))}
+      <div className="space-y-6">
+        <div className="h-40 animate-pulse rounded-xl bg-card/70" />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <Card key={i} className="h-28 animate-pulse bg-card/60 p-5" />
+          ))}
+        </div>
       </div>
     );
   }
@@ -99,131 +107,208 @@ export default function DashboardPage() {
   const recentSessions = data.recent_sessions || [];
 
   const quickTools = [
-    { href: "/scanner", label: "Doc Scanner", desc: "PDF & OCR scan", icon: ScanText, color: "text-[#3B6CE8] bg-[#3B6CE8]/10" },
-    { href: "/video", label: "Video Lectures", desc: "YouTube transcripts", icon: Youtube, color: "text-[#C04A44] bg-[#C04A44]/10" },
-    { href: "/planner", label: "Study Planner", desc: "Syllabus timetable", icon: CalendarClock, color: "text-[#C96442] bg-[#C96442]/10" },
-    { href: "/notes", label: "Handwritten Notes", desc: "Notebook PDF studio", icon: PenTool, color: "text-[#7C5BA6] bg-[#7C5BA6]/10" },
-    { href: "/chat", label: "Ask Documents", desc: "Grounded RAG chat", icon: MessageSquareText, color: "text-[#2F7D63] bg-[#2F7D63]/10" },
-    { href: "/summarizer", label: "AI Summarizer", desc: "8 revision formats", icon: FileText, color: "text-[#B4761E] bg-[#B4761E]/10" },
-    { href: "/quiz", label: "Quiz Generator", desc: "MCQs & exam prep", icon: CheckSquare, color: "text-[#C04A44] bg-[#C04A44]/10" },
-    { href: "/flashcards", label: "Flashcards", desc: "Active recall deck", icon: Layers, color: "text-[#2B7A78] bg-[#2B7A78]/10" },
+    {
+      href: "/scanner",
+      label: "OCR PDF Scanner",
+      desc: "Extract searchable text & equations",
+      icon: ScanText,
+      color: "bg-primary/10 text-primary",
+    },
+    {
+      href: "/video",
+      label: "YouTube Video Studio",
+      desc: "Timestamped lecture transcripts",
+      icon: Youtube,
+      color: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
+    },
+    {
+      href: "/planner",
+      label: "Syllabus Planner",
+      desc: "Multi-subject exam roadmap",
+      icon: CalendarClock,
+      color: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    },
+    {
+      href: "/notes",
+      label: "Handwritten Notes Studio",
+      desc: "Notebook sheets, SVG & vector PDF",
+      icon: PenTool,
+      color: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
+    },
+    {
+      href: "/chat",
+      label: "Grounded RAG Chat",
+      desc: "Ask questions with page citations",
+      icon: MessageSquareText,
+      color: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
+    },
+    {
+      href: "/summarizer",
+      label: "8-Mode Summarizer",
+      desc: "Revision guides & formula sheets",
+      icon: FileText,
+      color: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
+    },
+    {
+      href: "/quiz",
+      label: "Adaptive Quiz",
+      desc: "Timed MCQs & instant grading",
+      icon: CheckSquare,
+      color: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
+    },
+    {
+      href: "/flashcards",
+      label: "3D SM-2 Flashcards",
+      desc: "Spaced-repetition recall decks",
+      icon: Layers,
+      color: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
+    },
   ];
 
   return (
-    <div className="space-y-6">
-      {/* Welcome Banner */}
-      <div className="flex flex-col justify-between gap-4 rounded-2xl border border-border bg-gradient-to-r from-[#C96442]/8 via-[#3B6CE8]/5 to-card p-6 shadow-sm sm:flex-row sm:items-center">
-        <div>
-          <Badge variant="indigo">Personal Study Dashboard</Badge>
-          <h2 className="mt-2 text-2xl font-bold tracking-tight">
-            Welcome back, {data.user.name}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {kpis.upcoming_exam_date
-              ? `Next exam (${kpis.upcoming_exam_title}): ${formatDate(kpis.upcoming_exam_date)} (${kpis.days_until_exam} days remaining)`
-              : "Review your study hours, pick up where you left off, or launch a dedicated study tool below."}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/scanner">
-            <Button variant="primary">
-              <ScanText className="h-4 w-4" />
-              Scan Document
-            </Button>
-          </Link>
-          <Link href="/video">
-            <Button variant="outline">
-              <Youtube className="h-4 w-4" />
-              Study Video
-            </Button>
-          </Link>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="p-5">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>TOTAL HOURS STUDIED</span>
-            <Clock className="h-4 w-4 text-primary" />
+    <div className="flex flex-col gap-6">
+      {/* 1. Gradient Bento Welcome Banner (Stitch Dashboard) */}
+      <section className="relative overflow-hidden rounded-xl bg-gradient-to-r from-[#4F46E5] via-indigo-600 to-violet-600 p-6 text-white shadow-sm lg:p-8">
+        <div className="relative z-10 flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+          <div className="flex max-w-2xl flex-col gap-2">
+            <div className="inline-flex w-fit items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold tracking-wide backdrop-blur-sm">
+              <CalendarDays className="h-3.5 w-3.5" />
+              <span>
+                {kpis.upcoming_exam_date
+                  ? `Upcoming Exam: ${kpis.upcoming_exam_title} on ${formatDate(kpis.upcoming_exam_date)} (${kpis.days_until_exam} days left)`
+                  : "Academic Bento Workspace · Live Study Telemetry"}
+              </span>
+            </div>
+            <h2 className="font-heading text-2xl font-bold tracking-tight lg:text-3xl">
+              Welcome back, {data.user.name}. Ready to master today&apos;s goals?
+            </h2>
+            <p className="text-sm text-indigo-100 lg:text-base">
+              You&apos;ve completed {kpis.overall_progress_percentage}% of your syllabus topics across{" "}
+              {kpis.total_study_hours}h of logged study time.
+            </p>
           </div>
-          <div className="mt-2 text-3xl font-bold">{kpis.total_study_hours}h</div>
-          <p className="mt-1 text-xs text-muted-foreground">Logged across sessions &amp; completed blocks</p>
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>TOPICS PROGRESS</span>
-            <CheckCircle2 className="h-4 w-4 text-[#2F7D63]" />
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
+            <Link
+              href="/progress"
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-[#4F46E5] shadow-sm transition-all duration-200 hover:bg-indigo-50 active:scale-[0.98]"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              <span>Start Focus Session</span>
+            </Link>
+            <Link
+              href="/scanner"
+              className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-all duration-200 hover:bg-white/25 active:scale-[0.98]"
+            >
+              <Upload className="h-4 w-4" />
+              <span>Upload Material</span>
+            </Link>
           </div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-3xl font-bold">{kpis.overall_progress_percentage}%</span>
-            <span className="text-xs text-muted-foreground">
-              ({kpis.completed_topics} done / {kpis.pending_topics} pending)
+        </div>
+        <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-white/10 blur-2xl" />
+        <div className="pointer-events-none absolute -bottom-16 right-24 h-40 w-40 rounded-full bg-indigo-300/20 blur-xl" />
+      </section>
+
+      {/* 2. 4 Crisp KPI Bento Cards */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="bento-card flex flex-col justify-between gap-3 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Total Hours Studied
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <Clock className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-heading text-3xl font-bold text-foreground">
+              {kpis.total_study_hours}h
+            </span>
+            <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
+              Logged Focus
             </span>
           </div>
-          <ProgressBar value={kpis.overall_progress_percentage} className="mt-3" />
         </Card>
 
-        <Card className="p-5">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>QUIZ PERFORMANCE</span>
-            <CheckSquare className="h-4 w-4 text-[#B4761E]" />
-          </div>
-          <div className="mt-2 text-3xl font-bold">{kpis.avg_quiz_score}%</div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Across {kpis.total_quizzes_taken} recorded quiz attempt(s)
-          </p>
-        </Card>
-
-        <Card className="p-5">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>UPCOMING EXAM</span>
-            <CalendarDays className="h-4 w-4 text-[#C04A44]" />
-          </div>
-          <div className="mt-2 text-2xl font-bold">
-            {kpis.days_until_exam !== null ? `${kpis.days_until_exam} days` : "Not set"}
-          </div>
-          <p className="mt-1 truncate text-xs text-muted-foreground">
-            {kpis.upcoming_exam_date ? formatDate(kpis.upcoming_exam_date) : "Add syllabus in Study Planner"}
-          </p>
-        </Card>
-      </div>
-
-      {/* Quick Access Feature Pages */}
-      <div>
-        <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          Feature Pages
-        </h3>
-        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-4">
-          {quickTools.map((tool) => {
-            const Icon = tool.icon;
-            return (
-              <Link key={tool.href} href={tool.href}>
-                <Card className="group flex h-full items-center gap-3.5 p-4 transition-all hover:-translate-y-0.5 hover:border-primary/40">
-                  <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tool.color}`}>
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold group-hover:text-primary">{tool.label}</div>
-                    <div className="truncate text-xs text-muted-foreground">{tool.desc}</div>
-                  </div>
-                </Card>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Weekly Chart + What You Studied Previously */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <Card className="p-5 lg:col-span-7">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-semibold">How Many Hours You&apos;re Studying</h3>
-              <p className="text-xs text-muted-foreground">Daily study hours over the last 7 days</p>
+        <Card className="bento-card flex flex-col justify-between gap-3 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Topics Progress
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400">
+              <CheckCircle2 className="h-4 w-4" />
             </div>
-            <Link href="/progress" className="text-xs font-medium text-primary hover:underline">
+          </div>
+          <div className="flex flex-col gap-2">
+            <div className="flex items-baseline justify-between">
+              <span className="font-heading text-3xl font-bold text-foreground">
+                {kpis.completed_topics}{" "}
+                <span className="text-base font-medium text-muted-foreground">
+                  / {kpis.completed_topics + kpis.pending_topics}
+                </span>
+              </span>
+              <span className="text-xs font-bold text-primary">
+                {kpis.overall_progress_percentage}%
+              </span>
+            </div>
+            <ProgressBar value={kpis.overall_progress_percentage} />
+          </div>
+        </Card>
+
+        <Card className="bento-card flex flex-col justify-between gap-3 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Quiz Performance
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <CheckSquare className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-heading text-3xl font-bold text-foreground">
+              {kpis.avg_quiz_score}%
+            </span>
+            <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold text-muted-foreground">
+              {kpis.total_quizzes_taken} attempts
+            </span>
+          </div>
+        </Card>
+
+        <Card className="bento-card flex flex-col justify-between gap-3 p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Exam Countdown
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
+              <CalendarDays className="h-4 w-4" />
+            </div>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-heading text-3xl font-bold text-foreground">
+              {kpis.days_until_exam !== null ? `${kpis.days_until_exam}d` : "Not set"}
+            </span>
+            <span className="truncate rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+              {kpis.upcoming_exam_date ? formatDate(kpis.upcoming_exam_date) : "Set in Planner"}
+            </span>
+          </div>
+        </Card>
+      </section>
+
+      {/* 3. Middle 2-Column Bento Row: Weekly Study Hours + Today's Schedule */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <Card className="flex flex-col justify-between gap-4 p-6 lg:col-span-7">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-heading text-lg font-bold text-foreground">
+                Weekly Study Hours
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Daily study momentum over the last 7 days
+              </p>
+            </div>
+            <Link
+              href="/progress"
+              className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary/15"
+            >
               Log Hours &amp; Analytics →
             </Link>
           </div>
@@ -240,43 +325,138 @@ export default function DashboardPage() {
                     borderColor: "hsl(var(--border))",
                   }}
                 />
-                <Bar dataKey="hours" fill="#C96442" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="hours" fill="#4F46E5" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </Card>
 
-        <Card className="p-5 lg:col-span-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <History className="h-4 w-4 text-primary" />
-              <div>
-                <h3 className="text-base font-semibold">Previously Studied Topics</h3>
-                <p className="text-xs text-muted-foreground">Your recent study sessions</p>
-              </div>
+        <Card className="flex flex-col gap-4 p-6 lg:col-span-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-heading text-lg font-bold text-foreground">
+                Today&apos;s Study Schedule
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                {data.today_schedule.length} planned blocks · click to toggle done
+              </p>
             </div>
-            <Link href="/progress" className="text-xs font-medium text-primary hover:underline">
-              All History →
+            <Link href="/planner" className="text-xs font-semibold text-primary hover:underline">
+              View Planner →
             </Link>
           </div>
 
-          {recentSessions.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              No study sessions logged yet. Log what you studied in{" "}
-              <Link href="/progress" className="text-primary underline">
-                Progress Tracker
-              </Link>
-              .
+          {data.today_schedule.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+              <span>
+                No sessions scheduled today. Add a syllabus in{" "}
+                <Link href="/planner" className="font-semibold text-primary underline">
+                  Study Planner
+                </Link>
+                .
+              </span>
             </div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {data.today_schedule.map((item) => (
+                <button
+                  key={item.id}
+                  onClick={() => toggleScheduleDone(item.id, item.status)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl bg-background/80 p-3 text-left transition-colors hover:bg-secondary"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    {item.status === "completed" ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
+                    ) : (
+                      <CircleDashed className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <div className="min-w-0">
+                      <div
+                        className={
+                          item.status === "completed"
+                            ? "truncate text-sm font-semibold text-muted-foreground line-through"
+                            : "truncate text-sm font-semibold text-foreground"
+                        }
+                      >
+                        {item.title}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        {item.start_time} · {item.duration_hours}h
+                      </div>
+                    </div>
+                  </div>
+                  <Badge variant={item.session_type === "study" ? "indigo" : "warning"}>
+                    {item.session_type}
+                  </Badge>
+                </button>
+              ))}
+            </div>
+          )}
+        </Card>
+      </section>
+
+      {/* 4. 8-Card Bento Grid Quick Study Tool Launchers */}
+      <section className="flex flex-col gap-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-heading text-lg font-bold text-foreground">
+            Quick Study Tool Launchers
+          </h3>
+          <span className="text-xs font-medium text-muted-foreground">
+            8 AI-powered studio modules
+          </span>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {quickTools.map((tool) => {
+            const Icon = tool.icon;
+            return (
+              <Link
+                key={tool.href}
+                href={tool.href}
+                className="bento-card group flex flex-col justify-between gap-4 border border-border/80 bg-card p-5 shadow-sm hover:border-primary/40 hover:shadow-md active:scale-[0.98]"
+              >
+                <div className="flex items-start justify-between">
+                  <div className={`flex h-10 w-10 items-center justify-center rounded-xl ${tool.color}`}>
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-muted-foreground/50 transition-all group-hover:translate-x-0.5 group-hover:text-primary" />
+                </div>
+                <div>
+                  <h4 className="font-heading text-sm font-bold text-foreground group-hover:text-primary">
+                    {tool.label}
+                  </h4>
+                  <p className="mt-1 text-xs text-muted-foreground">{tool.desc}</p>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 5. Bottom 3-Column Activity Bento Row */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <Card className="p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <History className="h-4 w-4 text-primary" />
+              <h3 className="font-heading text-base font-bold">Previously Studied</h3>
+            </div>
+            <Link href="/progress" className="text-xs font-semibold text-primary hover:underline">
+              All History →
+            </Link>
+          </div>
+          {recentSessions.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No study sessions logged yet. Log sessions in Progress Tracker.
+            </p>
           ) : (
             <div className="space-y-2.5">
               {recentSessions.map((sess) => (
                 <div
                   key={sess.id}
-                  className="flex items-center justify-between rounded-xl border border-border p-3"
+                  className="flex items-center justify-between rounded-xl bg-background/80 p-3"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-medium">
+                    <div className="truncate text-sm font-semibold">
                       {sess.topic_title || sess.subject_name}
                     </div>
                     <div className="text-xs text-muted-foreground">
@@ -285,7 +465,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <Badge variant="indigo">{sess.activity_type}</Badge>
-                    <span className="text-xs font-semibold">
+                    <span className="text-xs font-bold">
                       {(sess.duration_minutes / 60).toFixed(1)}h
                     </span>
                   </div>
@@ -294,71 +474,14 @@ export default function DashboardPage() {
             </div>
           )}
         </Card>
-      </div>
-
-      {/* Today's Schedule + Recent Materials + Recent Notes */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-semibold">Today&apos;s Schedule</h3>
-              <p className="text-xs text-muted-foreground">Click to toggle done</p>
-            </div>
-            <Link href="/planner" className="text-xs font-medium text-primary hover:underline">
-              Planner →
-            </Link>
-          </div>
-
-          {data.today_schedule.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-5 text-center text-xs text-muted-foreground">
-              No sessions scheduled today. Add a syllabus in{" "}
-              <Link href="/planner" className="text-primary underline">
-                Study Planner
-              </Link>
-              .
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {data.today_schedule.map((item) => (
-                <button
-                  key={item.id}
-                  onClick={() => toggleScheduleDone(item.id, item.status)}
-                  className="flex w-full items-start gap-2.5 rounded-xl border border-border p-3 text-left transition-colors hover:bg-accent/60"
-                >
-                  {item.status === "completed" ? (
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#2F7D63]" />
-                  ) : (
-                    <CircleDashed className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div
-                      className={
-                        item.status === "completed"
-                          ? "truncate text-sm font-medium line-through opacity-60"
-                          : "truncate text-sm font-medium"
-                      }
-                    >
-                      {item.title}
-                    </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                      <span>{item.start_time}</span>
-                      <span>·</span>
-                      <span>{item.duration_hours}h</span>
-                      <Badge variant={item.session_type === "study" ? "indigo" : "warning"}>
-                        {item.session_type}
-                      </Badge>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </Card>
 
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-base font-semibold">Recent Scans &amp; Videos</h3>
-            <Link href="/materials" className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+            <h3 className="font-heading text-base font-bold">Recent Scans &amp; Videos</h3>
+            <Link
+              href="/materials"
+              className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+            >
               <FolderOpen className="h-3.5 w-3.5" /> Library
             </Link>
           </div>
@@ -367,15 +490,18 @@ export default function DashboardPage() {
           ) : (
             <div className="space-y-2.5">
               {data.recent_documents.map((doc) => (
-                <div key={doc.id} className="flex items-center justify-between rounded-xl border border-border p-3">
+                <div
+                  key={doc.id}
+                  className="flex items-center justify-between rounded-xl bg-background/80 p-3"
+                >
                   <div className="flex min-w-0 items-center gap-2.5">
                     {doc.source_type === "youtube" ? (
-                      <Youtube className="h-4 w-4 shrink-0 text-[#C04A44]" />
+                      <Youtube className="h-4 w-4 shrink-0 text-rose-500" />
                     ) : (
-                      <BookOpen className="h-4 w-4 shrink-0 text-[#3B6CE8]" />
+                      <BookOpen className="h-4 w-4 shrink-0 text-primary" />
                     )}
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-medium">{doc.title}</div>
+                      <div className="truncate text-sm font-semibold">{doc.title}</div>
                       <div className="text-xs text-muted-foreground">
                         {doc.subject} · {doc.word_count} words
                       </div>
@@ -392,8 +518,11 @@ export default function DashboardPage() {
 
         <Card className="p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h3 className="text-base font-semibold">Recent Handwritten Notes</h3>
-            <Link href="/notes" className="flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+            <h3 className="font-heading text-base font-bold">Recent Handwritten Notes</h3>
+            <Link
+              href="/notes"
+              className="flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+            >
               Studio <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
@@ -402,11 +531,14 @@ export default function DashboardPage() {
           ) : (
             <div className="space-y-2.5">
               {data.recent_notes.map((note) => (
-                <div key={note.id} className="flex items-center justify-between rounded-xl border border-border p-3">
+                <div
+                  key={note.id}
+                  className="flex items-center justify-between rounded-xl bg-background/80 p-3"
+                >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <PenTool className="h-4 w-4 shrink-0 text-[#7C5BA6]" />
+                    <PenTool className="h-4 w-4 shrink-0 text-violet-500" />
                     <div className="min-w-0">
-                      <div className="truncate text-sm font-medium">{note.title}</div>
+                      <div className="truncate text-sm font-semibold">{note.title}</div>
                       <div className="text-xs text-muted-foreground">
                         {note.subject} · {note.paper_style}
                       </div>
@@ -418,7 +550,7 @@ export default function DashboardPage() {
             </div>
           )}
         </Card>
-      </div>
+      </section>
     </div>
   );
 }

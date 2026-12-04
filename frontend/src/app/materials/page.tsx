@@ -433,7 +433,7 @@ export default function MaterialsPage() {
                           <Edit3 className="h-3.5 w-3.5" />
                         </Button>
                         <Button variant="ghost" size="sm" onClick={() => handleDelete(doc.id)}>
-                          <Trash2 className="h-3.5 w-3.5 text-[#C04A44]" />
+                          <Trash2 className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
                         </Button>
                       </div>
                     </div>

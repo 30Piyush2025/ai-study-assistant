@@ -100,7 +100,7 @@ export default function ScannerPage() {
         {/* Left: Scanner Uploader */}
         <Card className="h-fit p-5 lg:col-span-5">
           <div className="mb-3 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#3B6CE8]/10 text-[#3B6CE8]">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <ScanText className="h-5 w-5" />
             </div>
             <div>
@@ -260,7 +260,7 @@ export default function ScannerPage() {
                           </Button>
                         </Link>
                         <Button variant="ghost" size="sm" onClick={() => handleDelete(doc.id)}>
-                          <Trash2 className="h-3.5 w-3.5 text-[#C04A44]" />
+                          <Trash2 className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
                         </Button>
                       </div>
                     </div>

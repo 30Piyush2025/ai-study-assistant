@@ -183,7 +183,7 @@ export default function ProgressPage() {
         <Card className="p-5">
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>TOPICS COMPLETED</span>
-            <CheckCircle2 className="h-4 w-4 text-[#2F7D63]" />
+            <CheckCircle2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
           </div>
           <div className="mt-2 text-3xl font-bold">
             {summary.completed_topics} / {summary.total_topics}
@@ -194,7 +194,7 @@ export default function ProgressPage() {
         <Card className="p-5">
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>AVG QUIZ SCORE</span>
-            <Award className="h-4 w-4 text-[#B4761E]" />
+            <Award className="h-4 w-4 text-amber-600 dark:text-amber-400" />
           </div>
           <div className="mt-2 text-3xl font-bold">{summary.avg_quiz_score}%</div>
           <div className="mt-1 text-xs text-muted-foreground">Across {data.quiz_history.length} attempts</div>
@@ -203,7 +203,7 @@ export default function ProgressPage() {
         <Card className="p-5">
           <div className="flex justify-between text-xs text-muted-foreground">
             <span>REVISION COMPLETION</span>
-            <TrendingUp className="h-4 w-4 text-[#3B6CE8]" />
+            <TrendingUp className="h-4 w-4 text-primary" />
           </div>
           <div className="mt-2 text-3xl font-bold">{summary.revision_completion_pct}%</div>
           <div className="mt-1 text-xs text-muted-foreground">
@@ -230,7 +230,7 @@ export default function ProgressPage() {
                     borderColor: "hsl(var(--border))",
                   }}
                 />
-                <Bar dataKey="hours" fill="#C96442" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="hours" fill="#4F46E5" radius={[8, 8, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -257,7 +257,7 @@ export default function ProgressPage() {
                       borderColor: "hsl(var(--border))",
                     }}
                   />
-                  <Line type="monotone" dataKey="percentage" stroke="#2F7D63" strokeWidth={2.5} dot={{ r: 4 }} />
+                  <Line type="monotone" dataKey="percentage" stroke="#0D9488" strokeWidth={2.5} dot={{ r: 4 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -383,10 +383,10 @@ export default function ProgressPage() {
           ) : (
             <div className="space-y-2.5">
               {data.weak_topics.map((wt, i) => (
-                <div key={i} className="rounded-xl border border-[#B4761E]/30 bg-[#B4761E]/5 p-3">
+                <div key={i} className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
                   <div className="flex items-center justify-between">
                     <span className="flex items-center gap-1.5 text-sm font-semibold">
-                      <AlertTriangle className="h-4 w-4 text-[#B4761E]" />
+                      <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                       {wt.topic}
                     </span>
                     <Badge variant="warning">{wt.average_score}%</Badge>
@@ -458,7 +458,7 @@ export default function ProgressPage() {
                         <Edit3 className="h-3.5 w-3.5" />
                       </Button>
                       <Button size="sm" variant="ghost" onClick={() => handleDeleteSession(sess.id)}>
-                        <Trash2 className="h-3.5 w-3.5 text-[#C04A44]" />
+                        <Trash2 className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
                       </Button>
                     </div>
                   </>

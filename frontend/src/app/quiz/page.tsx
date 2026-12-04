@@ -298,7 +298,7 @@ export default function QuizPage() {
                         e.stopPropagation();
                         deleteQuiz(qz.id);
                       }}
-                      className="p-1 text-muted-foreground hover:text-[#C04A44]"
+                      className="p-1 text-muted-foreground hover:text-rose-600"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -356,14 +356,14 @@ export default function QuizPage() {
                   key={item.question_id}
                   className={cn(
                     "rounded-xl border p-4 text-sm",
-                    item.is_correct ? "border-[#2F7D63]/30 bg-[#2F7D63]/5" : "border-[#C04A44]/30 bg-[#C04A44]/5"
+                    item.is_correct ? "border-teal-500/30 bg-teal-500/5" : "border-rose-500/30 bg-rose-500/5"
                   )}
                 >
                   <div className="flex items-start gap-2 font-medium">
                     {item.is_correct ? (
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#2F7D63]" />
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
                     ) : (
-                      <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#C04A44]" />
+                      <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
                     )}
                     <span>
                       Q{idx + 1}. {item.question_text}
@@ -376,7 +376,7 @@ export default function QuizPage() {
                     </div>
                     <div>
                       Correct answer:{" "}
-                      <span className="font-semibold text-[#2F7D63] dark:text-[#78C9AC]">{item.correct_answer}</span>
+                      <span className="font-semibold text-teal-700 dark:text-teal-300">{item.correct_answer}</span>
                     </div>
                     <div className="text-muted-foreground">Explanation: {item.explanation}</div>
                   </div>
