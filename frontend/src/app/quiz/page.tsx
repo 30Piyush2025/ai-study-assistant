@@ -190,7 +190,7 @@ export default function QuizPage() {
       {/* Left: Quiz Builder + Saved Quizzes */}
       <div className="space-y-4 lg:col-span-4">
         <Card className="p-5">
-          <h2 className="text-base font-semibold">Quiz Generator</h2>
+          <h2 className="text-base font-semibold">Practice Tests</h2>
           <form onSubmit={handleGenerate} className="mt-3 space-y-3">
             <div>
               <label className="mb-1 block text-xs font-medium">Source Document</label>
@@ -314,7 +314,7 @@ export default function QuizPage() {
         {!activeQuiz ? (
           <EmptyState
             icon={<CheckSquare className="h-6 w-6" />}
-            title="Interactive Quiz Arena"
+            title="Ready for a Practice Test"
             description="Generate a customized quiz from any uploaded PDF or topic with MCQs, True/False, Fill-in-the-Blanks, and Short Answer questions."
           />
         ) : result ? (

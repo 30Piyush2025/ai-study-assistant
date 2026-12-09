@@ -14,17 +14,21 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
-import { ScrollProgressBar, CircularScrollGauge } from "@/components/ui/ScrollEffects";
+import {
+  SmoothScrollProvider,
+  ScrollProgressBar,
+  CircularScrollGauge,
+} from "@/components/ui/ScrollEffects";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { getAuthToken, setAuthToken } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const PUBLIC_NAV = [
   { href: "/", label: "Home" },
-  { href: "/features", label: "Features" },
-  { href: "/workflow", label: "Workflow" },
-  { href: "/notes-showcase", label: "Notes Studio" },
-  { href: "/tracking", label: "Tracking" },
+  { href: "/features", label: "Study Tools" },
+  { href: "/workflow", label: "How It Works" },
+  { href: "/notes-showcase", label: "Notes Maker" },
+  { href: "/tracking", label: "Study Report" },
 ];
 
 export function PublicShell({ children }: { children: React.ReactNode }) {
@@ -44,8 +48,9 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <ScrollProgressBar />
+    <SmoothScrollProvider>
+      <div className="min-h-screen bg-background text-foreground">
+        <ScrollProgressBar />
 
       {/* Stitch Glassmorphic Sticky Multi-Page Header */}
       <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/85 backdrop-blur-md shadow-sm">
@@ -213,5 +218,6 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
         </div>
       </footer>
     </div>
+    </SmoothScrollProvider>
   );
 }

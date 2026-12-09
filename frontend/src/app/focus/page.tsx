@@ -445,7 +445,7 @@ export default function FocusStudioPage() {
           <Card className="border-primary/25 bg-primary/5 p-6">
             <div className="mb-2 flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-primary" />
-              <h2 className="font-heading text-base font-bold">Progress Tracker Sync</h2>
+              <h2 className="font-heading text-base font-bold">Save to My Study Report</h2>
             </div>
             <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
               Save your current focus sprint directly into your PostgreSQL / SQLite study log and
@@ -453,13 +453,13 @@ export default function FocusStudioPage() {
             </p>
             <Button className="w-full" onClick={handleSaveSession} disabled={saving}>
               <BookmarkCheck className="h-4 w-4" />
-              {saving ? "Syncing..." : "Save Session to Progress Tracker"}
+              {saving ? "Saving..." : "Save Session to My Study Report"}
             </Button>
             <Link
               href="/progress"
               className="mt-3 block text-center text-xs font-semibold text-primary hover:underline"
             >
-              View Full Progress Analytics →
+              View Full Study Report →
             </Link>
           </Card>
         </ScrollReveal>

@@ -9,12 +9,11 @@ from app.models import (
     QuizAttempt,
     QuizQuestion,
     TopicProgress,
-    UploadedDocument,
     User,
-    UserSetting,
 )
 from app.schemas import QuizGenerateRequest, QuizSubmitRequest
 from app.security import get_current_user, sanitize_text
+from app.services.source_resolver import get_user_settings, resolve_study_source
 from app.services.study_tools_service import generate_quiz_questions, grade_quiz_attempt
 
 router = APIRouter(prefix="/api/quiz", tags=["Quiz Generator"])
@@ -91,28 +90,20 @@ def create_quiz(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    us = db.query(UserSetting).filter(UserSetting.user_id == current_user.id).first()
-    source_text = sanitize_text(payload.source_text or "", 100000)
-    subject = sanitize_text(payload.subject, 200) or "General"
+    us = get_user_settings(db, current_user.id)
     topic = sanitize_text(payload.topic, 200)
-    title_base = topic or subject
-
-    if payload.document_id is not None:
-        doc = (
-            db.query(UploadedDocument)
-            .filter(UploadedDocument.id == payload.document_id, UploadedDocument.user_id == current_user.id)
-            .first()
-        )
-        if not doc:
-            raise HTTPException(status_code=404, detail="Selected source document not found.")
-        source_text = doc.extracted_text
-        if subject == "General" and doc.subject:
-            subject = doc.subject
-        if not topic:
-            title_base = doc.title
-
-    if not source_text or len(source_text.strip()) < 20:
-        raise HTTPException(status_code=400, detail="Please select a document or paste study material.")
+    source_text, resolved_title, subject, _ = resolve_study_source(
+        db=db,
+        user_id=current_user.id,
+        document_id=payload.document_id,
+        source_text=payload.source_text,
+        title=topic,
+        subject=payload.subject,
+        default_title="",
+        min_length=20,
+        missing_detail="Please select a document or paste study material.",
+    )
+    title_base = resolved_title or subject
 
     questions_data, provider, provider_note = generate_quiz_questions(
         source_text=source_text,

@@ -35,20 +35,47 @@ import { UserSettingsData, User } from "@/lib/types";
 
 const PUBLIC_ROUTES = ["/", "/features", "/workflow", "/notes-showcase", "/tracking", "/login", "/signup"];
 
+const NAV_GROUPS: Array<{
+  title: string;
+  items: Array<{ href: string; label: string; icon: React.ComponentType<{ className?: string }> }>;
+}> = [
+  {
+    title: "Overview",
+    items: [
+      { href: "/dashboard", label: "Study Home", icon: LayoutDashboard },
+      { href: "/planner", label: "Exam Timetable", icon: CalendarClock },
+    ],
+  },
+  {
+    title: "Add Material",
+    items: [
+      { href: "/scanner", label: "Scan Books & PDFs", icon: ScanText },
+      { href: "/video", label: "YouTube Notes", icon: Youtube },
+      { href: "/materials", label: "My Study Material", icon: FolderOpen },
+    ],
+  },
+  {
+    title: "Learn & Revise",
+    items: [
+      { href: "/notes", label: "Handwritten Notes Maker", icon: PenTool },
+      { href: "/chat", label: "Ask Your Books", icon: MessageSquareText },
+      { href: "/summarizer", label: "Quick Revision & Formulas", icon: FileText },
+    ],
+  },
+  {
+    title: "Test & Track",
+    items: [
+      { href: "/quiz", label: "Practice Tests", icon: CheckSquare },
+      { href: "/flashcards", label: "Memory Flip Cards", icon: Layers },
+      { href: "/focus", label: "Focus Timer", icon: Timer },
+      { href: "/progress", label: "My Study Report", icon: TrendingUp },
+    ],
+  },
+];
+
 const NAV_ITEMS = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/planner", label: "Study Planner", icon: CalendarClock },
-  { href: "/scanner", label: "Doc Scanner", icon: ScanText },
-  { href: "/video", label: "Video Lectures", icon: Youtube },
-  { href: "/materials", label: "Study Library", icon: FolderOpen },
-  { href: "/notes", label: "Handwritten Notes", icon: PenTool },
-  { href: "/chat", label: "Ask Docs Chat", icon: MessageSquareText },
-  { href: "/summarizer", label: "Summarizer", icon: FileText },
-  { href: "/quiz", label: "Quiz Generator", icon: CheckSquare },
-  { href: "/flashcards", label: "Flashcards", icon: Layers },
-  { href: "/progress", label: "Progress Tracker", icon: TrendingUp },
-  { href: "/focus", label: "Focus Studio", icon: Timer },
-  { href: "/settings", label: "Settings", icon: Settings },
+  ...NAV_GROUPS.flatMap((g) => g.items),
+  { href: "/settings", label: "Settings & AI Keys", icon: Settings },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -148,33 +175,62 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
         </div>
 
-        {/* 12 Study Modules */}
-        <nav aria-label="Study Modules" className="flex flex-col gap-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
+        {/* 4 Plain-English Student Nav Groups */}
+        <nav aria-label="Study Modules" className="flex flex-col gap-4">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.title} className="flex flex-col gap-1">
+              {(!collapsed || isMobile) && (
+                <div className="px-3 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/75">
+                  {group.title}
+                </div>
+              )}
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active = pathname === item.href;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={cn(
+                      "group flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-all duration-200 active:scale-[0.98]",
+                      active
+                        ? "bg-primary/10 font-bold text-primary"
+                        : "font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    )}
+                    title={collapsed && !isMobile ? item.label : undefined}
+                  >
+                    <Icon
+                      className={cn(
+                        "h-[18px] w-[18px] shrink-0 transition-transform group-hover:scale-105",
+                        active ? "text-primary" : "text-muted-foreground group-hover:text-foreground"
+                      )}
+                    />
+                    {(!collapsed || isMobile) && <span className="truncate">{item.label}</span>}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
+          <div className="border-t border-border/60 pt-2">
+            <Link
+              href="/settings"
+              className={cn(
+                "group flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-all duration-200 active:scale-[0.98]",
+                pathname === "/settings"
+                  ? "bg-primary/10 font-bold text-primary"
+                  : "font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+              )}
+              title={collapsed && !isMobile ? "Settings & AI Keys" : undefined}
+            >
+              <Settings
                 className={cn(
-                  "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all duration-200 active:scale-[0.98]",
-                  active
-                    ? "bg-primary/10 font-bold text-primary"
-                    : "font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+                  "h-[18px] w-[18px] shrink-0 transition-transform group-hover:scale-105",
+                  pathname === "/settings" ? "text-primary" : "text-muted-foreground group-hover:text-foreground"
                 )}
-                title={collapsed && !isMobile ? item.label : undefined}
-              >
-                <Icon
-                  className={cn(
-                    "h-[18px] w-[18px] shrink-0 transition-transform group-hover:scale-105",
-                    active ? "text-primary" : "text-muted-foreground group-hover:text-foreground"
-                  )}
-                />
-                {(!collapsed || isMobile) && <span className="truncate">{item.label}</span>}
-              </Link>
-            );
-          })}
+              />
+              {(!collapsed || isMobile) && <span className="truncate">Settings &amp; AI Keys</span>}
+            </Link>
+          </div>
         </nav>
       </div>
 

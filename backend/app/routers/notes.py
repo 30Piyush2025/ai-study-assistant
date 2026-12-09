@@ -9,35 +9,61 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import GeneratedNote, UploadedDocument, User, UserSetting
+from app.models import GeneratedNote, UploadedDocument, User
 from app.schemas import NotesGenerateRequest, NotesUpdateRequest
 from app.security import get_current_user, sanitize_text
 from app.services.notes_service import generate_handwritten_notes
 from app.services.pdf_service import render_handwritten_notes_pdf
+from app.services.source_resolver import get_user_settings, resolve_study_source
 from app.services.supabase_service import supabase_service
 
 router = APIRouter(prefix="/api/notes", tags=["AI Handwritten Notes"])
 settings = get_settings()
 
 
+def _extract_note_options(payload: NotesGenerateRequest) -> dict:
+    opts = {
+        "highlight_keywords": payload.highlight_keywords,
+        "include_formulas": payload.include_formulas,
+        "include_examples": payload.include_examples,
+        "include_diagrams": payload.include_diagrams,
+        "include_flowcharts": payload.include_flowcharts,
+        "include_mindmaps": payload.include_mindmaps,
+        "include_exam_questions": payload.include_exam_questions,
+        "note_style": payload.note_style,
+    }
+    custom = sanitize_text(payload.custom_instructions or "", 500)
+    if custom:
+        opts["custom_instructions"] = custom
+    return opts
+
+
 def _serialize_note(note: GeneratedNote) -> dict:
-    return {
+    opts = note.options or {}
+    sc = note.structured_content or {}
+    note_style = opts.get("note_style") or sc.get("note_style") or "notebook"
+    custom_instructions = opts.get("custom_instructions") or sc.get("custom_instructions")
+    data = {
         "id": note.id,
         "document_id": note.document_id,
         "title": note.title,
         "subject": note.subject,
         "note_mode": note.note_mode,
+        "note_style": note_style,
         "detail_level": note.detail_level,
         "language": note.language,
         "paper_style": note.paper_style,
         "ink_color": note.ink_color,
-        "options": note.options,
-        "structured_content": note.structured_content,
+        "options": opts,
+        "structured_content": sc,
         "storage_key": note.storage_key,
         "has_pdf": bool(note.storage_key or (note.pdf_path and Path(note.pdf_path).exists())),
         "created_at": note.created_at.isoformat(),
         "updated_at": note.updated_at.isoformat(),
     }
+    if custom_instructions:
+        data["custom_instructions"] = custom_instructions
+    return data
 
 
 def _build_pdf_for_note(note: GeneratedNote) -> str:
@@ -96,43 +122,26 @@ def generate_notes(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    us = db.query(UserSetting).filter(UserSetting.user_id == current_user.id).first()
-    source_text = sanitize_text(payload.source_text or "", 100000)
-    subject = sanitize_text(payload.subject, 200) or "General"
-    title = sanitize_text(payload.title or "", 255)
+    us = get_user_settings(db, current_user.id)
+    has_explicit_title = bool(sanitize_text(payload.title or "", 255))
+    source_text, resolved_title, subject, doc = resolve_study_source(
+        db=db,
+        user_id=current_user.id,
+        document_id=payload.document_id,
+        source_text=payload.source_text,
+        title=payload.title or "",
+        subject=payload.subject,
+        default_title="Handwritten Revision Notes",
+        min_length=20,
+        missing_detail="Please select an uploaded document or provide study text (at least 20 characters).",
+    )
+    title = (
+        resolved_title
+        if has_explicit_title
+        else (f"{doc.title} — Handwritten Notes" if doc else f"{subject} Handwritten Revision Notes")
+    )
 
-    if payload.document_id is not None:
-        doc = (
-            db.query(UploadedDocument)
-            .filter(UploadedDocument.id == payload.document_id, UploadedDocument.user_id == current_user.id)
-            .first()
-        )
-        if not doc:
-            raise HTTPException(status_code=404, detail="Selected source document not found.")
-        source_text = doc.extracted_text
-        if not title:
-            title = f"{doc.title} — Handwritten Notes"
-        if subject == "General" and doc.subject:
-            subject = doc.subject
-
-    if not source_text or len(source_text.strip()) < 20:
-        raise HTTPException(
-            status_code=400,
-            detail="Please select an uploaded document or provide study text (at least 20 characters).",
-        )
-
-    if not title:
-        title = f"{subject} Handwritten Revision Notes"
-
-    opts = {
-        "highlight_keywords": payload.highlight_keywords,
-        "include_formulas": payload.include_formulas,
-        "include_examples": payload.include_examples,
-        "include_diagrams": payload.include_diagrams,
-        "include_flowcharts": payload.include_flowcharts,
-        "include_mindmaps": payload.include_mindmaps,
-        "include_exam_questions": payload.include_exam_questions,
-    }
+    opts = _extract_note_options(payload)
 
     structured, provider, provider_note = generate_handwritten_notes(
         source_text=source_text,
@@ -145,6 +154,8 @@ def generate_notes(
         ink_color=payload.ink_color,
         options=opts,
         user_settings=us,
+        note_style=payload.note_style,
+        custom_instructions=opts.get("custom_instructions"),
     )
 
     note = GeneratedNote(
@@ -212,10 +223,26 @@ def regenerate_note(
     if not note:
         raise HTTPException(status_code=404, detail="Generated notes not found.")
 
-    us = db.query(UserSetting).filter(UserSetting.user_id == current_user.id).first()
+    us = get_user_settings(db, current_user.id)
     source_text = sanitize_text(payload.source_text or "", 100000)
-    if not source_text and note.document_id:
-        doc = db.query(UploadedDocument).filter(UploadedDocument.id == note.document_id).first()
+    verified_doc_id = note.document_id
+    if payload.document_id is not None:
+        doc = (
+            db.query(UploadedDocument)
+            .filter(UploadedDocument.id == payload.document_id, UploadedDocument.user_id == current_user.id)
+            .first()
+        )
+        if not doc:
+            raise HTTPException(status_code=404, detail="Selected source document not found.")
+        verified_doc_id = payload.document_id
+        if not source_text:
+            source_text = doc.extracted_text
+    elif not source_text and note.document_id:
+        doc = (
+            db.query(UploadedDocument)
+            .filter(UploadedDocument.id == note.document_id, UploadedDocument.user_id == current_user.id)
+            .first()
+        )
         if doc:
             source_text = doc.extracted_text
     if not source_text:
@@ -226,20 +253,14 @@ def regenerate_note(
             for s in secs
         )
 
-    opts = {
-        "highlight_keywords": payload.highlight_keywords,
-        "include_formulas": payload.include_formulas,
-        "include_examples": payload.include_examples,
-        "include_diagrams": payload.include_diagrams,
-        "include_flowcharts": payload.include_flowcharts,
-        "include_mindmaps": payload.include_mindmaps,
-        "include_exam_questions": payload.include_exam_questions,
-    }
+    opts = _extract_note_options(payload)
+    resolved_title = sanitize_text(payload.title or "", 255) or note.title
+    resolved_subject = sanitize_text(payload.subject or "", 200) or note.subject
 
     structured, provider, provider_note = generate_handwritten_notes(
         source_text=source_text,
-        title=payload.title or note.title,
-        subject=payload.subject or note.subject,
+        title=resolved_title,
+        subject=resolved_subject,
         note_mode=payload.note_mode,
         detail_level=payload.detail_level,
         language=payload.language,
@@ -247,10 +268,13 @@ def regenerate_note(
         ink_color=payload.ink_color,
         options=opts,
         user_settings=us,
+        note_style=payload.note_style,
+        custom_instructions=opts.get("custom_instructions"),
     )
 
-    note.title = payload.title or note.title
-    note.subject = payload.subject or note.subject
+    note.document_id = verified_doc_id
+    note.title = resolved_title
+    note.subject = resolved_subject
     note.note_mode = payload.note_mode
     note.detail_level = payload.detail_level
     note.language = payload.language

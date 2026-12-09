@@ -3,17 +3,18 @@
 import secrets
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import UploadedDocument, User, UserSetting
+from app.models import User
 from app.schemas import SummarizeRequest
-from app.security import get_current_user, sanitize_text
+from app.security import get_current_user
 from app.services.pdf_service import render_summary_pdf
+from app.services.source_resolver import get_user_settings, resolve_study_source
 from app.services.study_tools_service import generate_summary
 from app.services.supabase_service import supabase_service
 
@@ -33,27 +34,17 @@ def create_summary(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    us = db.query(UserSetting).filter(UserSetting.user_id == current_user.id).first()
-    source_text = sanitize_text(payload.source_text or "", 100000)
-    title = sanitize_text(payload.title or "", 255)
-
-    if payload.document_id is not None:
-        doc = (
-            db.query(UploadedDocument)
-            .filter(UploadedDocument.id == payload.document_id, UploadedDocument.user_id == current_user.id)
-            .first()
-        )
-        if not doc:
-            raise HTTPException(status_code=404, detail="Selected document not found.")
-        source_text = doc.extracted_text
-        if not title:
-            title = doc.title
-
-    if not source_text or len(source_text.strip()) < 20:
-        raise HTTPException(status_code=400, detail="Provide a document or study text to summarize.")
-
-    if not title:
-        title = "Study Material Summary"
+    us = get_user_settings(db, current_user.id)
+    source_text, title, _, _ = resolve_study_source(
+        db=db,
+        user_id=current_user.id,
+        document_id=payload.document_id,
+        source_text=payload.source_text,
+        title=payload.title or "",
+        default_title="Study Material Summary",
+        min_length=20,
+        missing_detail="Provide a document or study text to summarize.",
+    )
 
     summary_text, provider, provider_note = generate_summary(source_text, title, payload.mode, us)
     return {

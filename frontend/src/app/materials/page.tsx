@@ -176,9 +176,9 @@ export default function MaterialsPage() {
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left: Ingestion Card */}
         <Card className="p-5 lg:col-span-5">
-          <h2 className="text-lg font-semibold">Add Study Material</h2>
+          <h2 className="text-lg font-semibold">My Study Material</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Supports single/multiple PDFs, scanned PDFs (automatic Tesseract OCR), pasted notes, and YouTube lectures.
+            Upload PDFs, scanned textbooks, pasted notes, or YouTube lecture links in one place.
           </p>
 
           <div className="my-4 grid grid-cols-3 gap-1.5 rounded-xl bg-secondary p-1">

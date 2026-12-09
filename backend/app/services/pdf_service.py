@@ -385,8 +385,25 @@ def render_handwritten_notes_pdf(
     c.setFillColor(ink["muted"])
     c.setFont(body_font, 10)
     mode_lbl = note_data.get("note_mode", "diagram_theory").replace("_", " ").title()
-    c.drawString(MARGIN_LEFT, y, f"Mode: {mode_lbl}  |  Level: {note_data.get('detail_level', 'detailed').title()}  |  Language: {note_data.get('language', 'English')}")
-    y -= 22
+    style_raw = str(note_data.get("note_style") or "").strip()
+    style_labels = {
+        "notebook": "Classic Notebook",
+        "cornell": "Cornell Method",
+        "cheat_sheet": "Exam Cheat Sheet",
+        "step_by_step": "Step-by-Step Guide",
+        "qa_flash": "Active Recall Q&A",
+    }
+    style_lbl = style_labels.get(style_raw, style_raw.replace("_", " ").title()) if style_raw else ""
+    meta_parts = [
+        f"Mode: {mode_lbl}",
+        *([f"Style: {style_lbl}"] if style_lbl else []),
+        f"Level: {note_data.get('detail_level', 'detailed').title()}",
+        f"Language: {note_data.get('language', 'English')}",
+    ]
+    for ml in _wrap_text(c, "  |  ".join(meta_parts), body_font, 10, CONTENT_W):
+        c.drawString(MARGIN_LEFT, y, ml)
+        y -= 13
+    y -= 9
 
     # Sections
     for idx, sec in enumerate(note_data.get("sections") or [], start=1):

@@ -92,9 +92,9 @@ export default function VideoLecturesPage() {
               <Youtube className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold">YouTube Video Lecture Studio</h2>
+              <h2 className="text-base font-semibold">YouTube Notes</h2>
               <p className="text-xs text-muted-foreground">
-                Extract timestamped transcripts to generate notes, summaries &amp; quizzes
+                Paste any YouTube lecture to get instant transcripts, notes &amp; practice tests
               </p>
             </div>
           </div>

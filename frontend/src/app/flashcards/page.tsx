@@ -134,7 +134,7 @@ export default function FlashcardsPage() {
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       <Card className="h-fit p-5 lg:col-span-4">
-        <h2 className="text-base font-semibold">Generate Flashcards</h2>
+        <h2 className="text-base font-semibold">Memory Flip Cards</h2>
         <form onSubmit={handleGenerate} className="mt-3 space-y-3">
           <div>
             <label className="mb-1 block text-xs font-medium">Source Material</label>

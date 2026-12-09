@@ -546,3 +546,81 @@ def test_11_multi_subject_planner_rest_days_and_session_crud(client: TestClient,
     deleted = client.delete(f"/api/progress/session/{sid}", headers=hdr)
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
+
+
+def test_12_note_styles_custom_instructions_and_regenerate_pdf(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
+    docs = client.get("/api/documents", headers=hdr).json()["documents"]
+    os_doc = next(d for d in docs if "os_scheduling" in d["filename"])
+
+    created_ids = []
+    for style in ("cornell", "cheat_sheet", "qa_flash"):
+        focus = f"Prioritize Coffman conditions and Round Robin numericals ({style})"
+        gen = client.post(
+            "/api/notes/generate",
+            headers=hdr,
+            json={
+                "document_id": os_doc["id"],
+                "note_mode": "diagram_theory",
+                "note_style": style,
+                "detail_level": "detailed",
+                "language": "English",
+                "paper_style": "ruled",
+                "ink_color": "blue",
+                "custom_instructions": focus,
+            },
+        )
+        assert gen.status_code == 200
+        note = gen.json()["note"]
+        assert note["note_style"] == style
+        assert note["structured_content"]["note_style"] == style
+        assert note["custom_instructions"] == focus
+        assert note["structured_content"]["custom_instructions"] == focus
+        assert note["has_pdf"] is True
+        created_ids.append(note["id"])
+
+        pdf_resp = client.get(f"/api/notes/{note['id']}/pdf", headers=hdr)
+        assert pdf_resp.status_code == 200
+        assert pdf_resp.headers["content-type"] == "application/pdf"
+        assert pdf_resp.content.startswith(b"%PDF")
+        assert len(pdf_resp.content) > 2000
+
+    # Regenerate a note into another style with custom focus instructions & disabled formulas
+    regen = client.post(
+        f"/api/notes/{created_ids[0]}/regenerate",
+        headers=hdr,
+        json={
+            "note_mode": "diagram_theory",
+            "note_style": "qa_flash",
+            "detail_level": "short",
+            "language": "Hinglish",
+            "custom_instructions": "Focus on viva Q&A for Banker's Algorithm",
+            "include_formulas": False,
+        },
+    )
+    assert regen.status_code == 200
+    regen_note = regen.json()["note"]
+    assert regen_note["note_style"] == "qa_flash"
+    assert regen_note["structured_content"]["note_style"] == "qa_flash"
+    assert regen_note["structured_content"]["formulas"] == []
+    assert regen_note["has_pdf"] is True
+
+    regen_pdf = client.get(f"/api/notes/{regen_note['id']}/pdf", headers=hdr)
+    assert regen_pdf.status_code == 200
+    assert regen_pdf.content.startswith(b"%PDF")
+    pdf_doc = fitz.open(stream=regen_pdf.content, filetype="pdf")
+    first_page_text = pdf_doc[0].get_text()
+    pdf_doc.close()
+    assert "Style: Active Recall Q&A" in first_page_text
+
+    # Regenerating with a new document_id owned by the user updates note.document_id
+    other_doc = next(d for d in docs if d["id"] != os_doc["id"])
+    regen_doc = client.post(
+        f"/api/notes/{created_ids[1]}/regenerate",
+        headers=hdr,
+        json={"document_id": other_doc["id"], "note_style": "step_by_step"},
+    )
+    assert regen_doc.status_code == 200
+    assert regen_doc.json()["note"]["document_id"] == other_doc["id"]
+    assert regen_doc.json()["note"]["note_style"] == "step_by_step"
+

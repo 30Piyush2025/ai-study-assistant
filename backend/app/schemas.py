@@ -125,10 +125,12 @@ class NotesGenerateRequest(BaseModel):
     title: Optional[str] = Field(None, max_length=255)
     subject: str = Field("General", max_length=200)
     note_mode: str = Field("diagram_theory", pattern="^(diagram_theory|theory_only|diagram_only)$")
+    note_style: str = Field("notebook", pattern="^(notebook|cornell|cheat_sheet|step_by_step|qa_flash)$")
     detail_level: str = Field("detailed", pattern="^(short|detailed)$")
     language: str = Field("English", pattern="^(English|Hinglish)$")
     paper_style: str = Field("ruled", pattern="^(ruled|plain|grid)$")
     ink_color: str = Field("blue", pattern="^(blue|black)$")
+    custom_instructions: Optional[str] = Field(None, max_length=500)
     highlight_keywords: bool = True
     include_formulas: bool = True
     include_examples: bool = True

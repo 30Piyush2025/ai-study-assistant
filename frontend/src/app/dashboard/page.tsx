@@ -110,57 +110,57 @@ export default function DashboardPage() {
   const quickTools = [
     {
       href: "/scanner",
-      label: "OCR PDF Scanner",
-      desc: "Extract searchable text & equations",
+      label: "Scan Books & PDFs",
+      desc: "Upload textbooks or photo PDFs to extract readable text",
       icon: ScanText,
       color: "bg-primary/10 text-primary",
     },
     {
       href: "/video",
-      label: "YouTube Video Studio",
-      desc: "Timestamped lecture transcripts",
+      label: "YouTube Notes",
+      desc: "Paste any YouTube lecture to get instant text & notes",
       icon: Youtube,
       color: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
     },
     {
       href: "/planner",
-      label: "Syllabus Planner",
-      desc: "Multi-subject exam roadmap",
+      label: "Exam Timetable",
+      desc: "Turn your syllabus & exam date into a daily timetable",
       icon: CalendarClock,
       color: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
     },
     {
       href: "/notes",
-      label: "Handwritten Notes Studio",
-      desc: "Notebook sheets, SVG & vector PDF",
+      label: "Handwritten Notes Maker",
+      desc: "Create realistic notebook pages & printable PDFs",
       icon: PenTool,
       color: "bg-violet-500/10 text-violet-600 dark:text-violet-400",
     },
     {
       href: "/chat",
-      label: "Grounded RAG Chat",
-      desc: "Ask questions with page citations",
+      label: "Ask Your Books",
+      desc: "Ask doubts & get answers with exact textbook pages",
       icon: MessageSquareText,
       color: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
     },
     {
       href: "/summarizer",
-      label: "8-Mode Summarizer",
-      desc: "Revision guides & formula sheets",
+      label: "Quick Revision & Formulas",
+      desc: "Get 1-page summaries, key definitions & formulas",
       icon: FileText,
       color: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400",
     },
     {
       href: "/quiz",
-      label: "Adaptive Quiz",
-      desc: "Timed MCQs & instant grading",
+      label: "Practice Tests",
+      desc: "Take timed MCQs & chapter tests with solutions",
       icon: CheckSquare,
       color: "bg-rose-500/10 text-rose-600 dark:text-rose-400",
     },
     {
       href: "/flashcards",
-      label: "3D SM-2 Flashcards",
-      desc: "Spaced-repetition recall decks",
+      label: "Memory Flip Cards",
+      desc: "Smart revision cards that remind you before forgetting",
       icon: Layers,
       color: "bg-teal-500/10 text-teal-600 dark:text-teal-400",
     },
@@ -194,14 +194,14 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-[#4F46E5] shadow-sm transition-all duration-200 hover:bg-indigo-50 active:scale-[0.98]"
             >
               <Play className="h-4 w-4 fill-current" />
-              <span>Start Focus Session</span>
+              <span>Start Focus Timer</span>
             </Link>
             <Link
               href="/scanner"
               className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-all duration-200 hover:bg-white/25 active:scale-[0.98]"
             >
               <Upload className="h-4 w-4" />
-              <span>Upload Material</span>
+              <span>Scan Book / PDF</span>
             </Link>
           </div>
         </div>
@@ -400,7 +400,7 @@ export default function DashboardPage() {
       <ScrollReveal className="flex flex-col gap-4">
         <div className="flex items-center justify-between">
           <h3 className="font-heading text-lg font-bold text-foreground">
-            Quick Study Tool Launchers
+            Your Study Tools
           </h3>
           <span className="text-xs font-medium text-muted-foreground">
             8 AI-powered studio modules

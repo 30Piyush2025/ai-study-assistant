@@ -104,9 +104,9 @@ export default function ScannerPage() {
               <ScanText className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold">PDF &amp; OCR Document Scanner</h2>
+              <h2 className="text-base font-semibold">Scan Books &amp; PDFs</h2>
               <p className="text-xs text-muted-foreground">
-                Extracts text from normal PDFs and image-only scanned pages automatically
+                Upload textbooks or photo PDFs to extract clean, searchable text automatically
               </p>
             </div>
           </div>

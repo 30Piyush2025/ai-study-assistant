@@ -190,9 +190,9 @@ export default function ChatPage() {
           <div className="flex items-center gap-2">
             <Sparkles className="h-4.5 w-4.5 text-primary" />
             <div>
-              <h3 className="text-sm font-semibold">Ask Your Documents (Grounded RAG)</h3>
+              <h3 className="text-sm font-semibold">Ask Your Books (AI Tutor)</h3>
               <p className="text-[11px] text-muted-foreground">
-                Answers strictly cite your uploaded sources with page numbers & timestamps.
+                Ask doubts &amp; get answers strictly from your uploaded material with exact page numbers.
               </p>
             </div>
           </div>

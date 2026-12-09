@@ -285,9 +285,9 @@ export default function PlannerPage() {
         <Card className="p-5 lg:col-span-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h2 className="text-lg font-semibold">Syllabus to Study Timeline</h2>
+              <h2 className="text-lg font-semibold">Exam Timetable</h2>
               <p className="text-xs text-muted-foreground">
-                AI extracts topics & difficulty; Python reserves final 18% for revision & mocks.
+                Turn your syllabus &amp; exam date into a daily timetable with revision &amp; mock days.
               </p>
             </div>
           </div>

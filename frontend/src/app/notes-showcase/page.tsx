@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
+import { motion, useScroll, useTransform, useSpring } from "framer-motion";
 import { PenTool, ArrowRight, Sparkles, Download, Layers } from "lucide-react";
 import { PublicShell } from "@/components/layout/PublicShell";
 import { ScrollReveal, ParallaxLayer } from "@/components/ui/ScrollEffects";
@@ -14,6 +15,14 @@ export default function NotesShowcasePage() {
   const [ink, setInk] = useState<"blue" | "black">("blue");
   const [lang, setLang] = useState<"English" | "Hinglish">("English");
 
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const { scrollYProgress } = useScroll({
+    target: sheetRef,
+    offset: ["start 85%", "center 40%"],
+  });
+  const drawProgress = useSpring(scrollYProgress, { stiffness: 160, damping: 24 });
+  const highlightScale = useTransform(drawProgress, [0.1, 0.75], [0, 1]);
+
   const paperClass =
     paper === "grid"
       ? "notebook-paper-grid"
@@ -25,16 +34,15 @@ export default function NotesShowcasePage() {
 
   return (
     <PublicShell>
-      <section className="mx-auto max-w-7xl px-4 pb-16 pt-12 sm:px-6 lg:pt-16">
+      <section className="mx-auto max-w-7xl px-4 pb-20 pt-12 sm:px-6 lg:pt-16">
         <ScrollReveal className="max-w-3xl space-y-4">
-          <Badge variant="indigo">Handwritten Notes PDF Studio</Badge>
+          <Badge variant="indigo">Handwritten Notes Maker</Badge>
           <h1 className="font-heading text-4xl font-extrabold tracking-tight text-foreground sm:text-5xl">
-            Turn dense chapters into authentic handwritten notebooks.
+            Turn dense chapters into realistic handwritten notebooks.
           </h1>
           <p className="text-base leading-relaxed text-muted-foreground sm:text-lg">
-            Test the live notebook styling below—switch paper textures, ink colors, and
-            English/Hinglish explanations, complete with pure SVG diagrams and ReportLab vector PDF
-            parity.
+            Scroll down to watch the SVG ink strokes and keyword highlights animate live, and try
+            switching paper style, pen ink, and English/Hinglish mode.
           </p>
         </ScrollReveal>
 
@@ -43,8 +51,8 @@ export default function NotesShowcasePage() {
           <ScrollReveal className="space-y-5 rounded-2xl border border-border/80 bg-card p-6 shadow-sm lg:sticky lg:top-24 lg:col-span-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="font-heading text-lg font-bold">Interactive Preview Controls</h2>
-                <p className="text-xs text-muted-foreground">Live notebook customization</p>
+                <h2 className="font-heading text-lg font-bold">Customize Notebook</h2>
+                <p className="text-xs text-muted-foreground">Live preview controls</p>
               </div>
               <PenTool className="h-5 w-5 text-primary" />
             </div>
@@ -119,22 +127,22 @@ export default function NotesShowcasePage() {
               <Link href="/notes" className="block">
                 <Button className="w-full">
                   <Sparkles className="h-4 w-4" />
-                  Open Full Notes Studio
+                  Open Handwritten Notes Maker
                   <ArrowRight className="h-4 w-4" />
                 </Button>
               </Link>
               <Link href="/signup" className="block">
                 <Button variant="outline" className="w-full">
                   <Download className="h-4 w-4" />
-                  Create Account to Export PDF
+                  Sign Up to Export PDF
                 </Button>
               </Link>
             </div>
           </ScrollReveal>
 
-          {/* Live Notebook Sheet with Parallax */}
-          <ParallaxLayer offset={18} className="lg:col-span-8">
-            <ScrollReveal delay={0.08}>
+          {/* Live Notebook Sheet with Scroll-Scrubbed SVG Ink Draw & Highlighter Sweep */}
+          <ParallaxLayer offset={22} className="lg:col-span-8">
+            <div ref={sheetRef}>
               <div
                 className={cn(
                   "relative overflow-hidden rounded-2xl border border-amber-200/70 p-6 pl-20 shadow-xl sm:p-10 sm:pl-24",
@@ -142,7 +150,6 @@ export default function NotesShowcasePage() {
                   inkClass
                 )}
               >
-                {/* Spiral Holes */}
                 <div className="pointer-events-none absolute inset-y-6 left-4 flex flex-col justify-between">
                   {Array.from({ length: 12 }).map((_, i) => (
                     <span
@@ -157,9 +164,19 @@ export default function NotesShowcasePage() {
                     <span>Subject: Operating Systems · Unit 2</span>
                     <span>DETAILED · {lang.toUpperCase()}</span>
                   </div>
-                  <h2 className="mt-1 font-hand-heading text-3xl font-bold underline decoration-blue-500/40 decoration-wavy sm:text-4xl">
+                  <h2 className="mt-1 font-hand-heading text-3xl font-bold sm:text-4xl">
                     Process Scheduling &amp; Deadlock Prevention
                   </h2>
+                  {/* Scroll-Scrubbed Hand-Drawn Underline */}
+                  <svg className="mt-1 h-3 w-64 max-w-full" viewBox="0 0 260 12" fill="none">
+                    <motion.path
+                      d="M2 7 C 60 2, 160 11, 258 5"
+                      stroke="#4F46E5"
+                      strokeWidth="3"
+                      strokeLinecap="round"
+                      style={{ pathLength: drawProgress }}
+                    />
+                  </svg>
                 </div>
 
                 <div className="mt-6 space-y-6 font-hand-body text-[17px] leading-[28px]">
@@ -177,34 +194,79 @@ export default function NotesShowcasePage() {
                       {lang === "English" ? (
                         <>
                           Break any of the four Coffman conditions—especially{" "}
-                          <mark className="rounded bg-yellow-200/90 px-1 text-slate-900">
-                            Circular Wait
-                          </mark>{" "}
+                          <span className="relative inline-block px-1 font-semibold text-slate-900">
+                            <motion.span
+                              style={{ scaleX: highlightScale }}
+                              className="absolute inset-0 -z-0 origin-left rounded bg-yellow-300/80"
+                            />
+                            <span className="relative z-10">Circular Wait</span>
+                          </span>{" "}
                           or{" "}
-                          <mark className="rounded bg-yellow-200/90 px-1 text-slate-900">
-                            Hold &amp; Wait
-                          </mark>
+                          <span className="relative inline-block px-1 font-semibold text-slate-900">
+                            <motion.span
+                              style={{ scaleX: highlightScale }}
+                              className="absolute inset-0 -z-0 origin-left rounded bg-yellow-300/80"
+                            />
+                            <span className="relative z-10">Hold &amp; Wait</span>
+                          </span>
                           —to guarantee system safety.
                         </>
                       ) : (
                         <>
                           Agar aap{" "}
-                          <mark className="rounded bg-yellow-200/90 px-1 text-slate-900">
-                            Circular Wait
-                          </mark>{" "}
+                          <span className="relative inline-block px-1 font-semibold text-slate-900">
+                            <motion.span
+                              style={{ scaleX: highlightScale }}
+                              className="absolute inset-0 -z-0 origin-left rounded bg-yellow-300/80"
+                            />
+                            <span className="relative z-10">Circular Wait</span>
+                          </span>{" "}
                           ko resource ordering se tod dein, toh system hamesha{" "}
-                          <mark className="rounded bg-yellow-200/90 px-1 text-slate-900">
-                            Safe State
-                          </mark>{" "}
+                          <span className="relative inline-block px-1 font-semibold text-slate-900">
+                            <motion.span
+                              style={{ scaleX: highlightScale }}
+                              className="absolute inset-0 -z-0 origin-left rounded bg-yellow-300/80"
+                            />
+                            <span className="relative z-10">Safe State</span>
+                          </span>{" "}
                           mein rehta hai.
                         </>
                       )}
                     </p>
                   </div>
 
+                  {/* Scroll-Drawn SVG Flowchart */}
+                  <div className="rounded-xl border border-indigo-200 bg-white/80 p-4">
+                    <div className="mb-2 text-xs font-sans font-bold text-primary">
+                      Scroll-Animated Flow Sketch (Draws as you scroll)
+                    </div>
+                    <svg className="h-24 w-full" viewBox="0 0 560 90" fill="none">
+                      <rect x="8" y="20" width="140" height="48" rx="10" stroke="#4F46E5" strokeWidth="2" fill="#EEF2FF" />
+                      <text x="78" y="49" textAnchor="middle" fill="#1E3A8A" fontSize="13" fontWeight="700">Request</text>
+                      <motion.path
+                        d="M150 44 L205 44"
+                        stroke="#4F46E5"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        style={{ pathLength: drawProgress }}
+                      />
+                      <rect x="208" y="20" width="144" height="48" rx="10" stroke="#0D9488" strokeWidth="2" fill="#F0FDFA" />
+                      <text x="280" y="49" textAnchor="middle" fill="#115E59" fontSize="13" fontWeight="700">Safety Check</text>
+                      <motion.path
+                        d="M354 44 L409 44"
+                        stroke="#0D9488"
+                        strokeWidth="3"
+                        strokeLinecap="round"
+                        style={{ pathLength: drawProgress }}
+                      />
+                      <rect x="412" y="20" width="140" height="48" rx="10" stroke="#4F46E5" strokeWidth="2" fill="#EEF2FF" />
+                      <text x="482" y="49" textAnchor="middle" fill="#1E3A8A" fontSize="13" fontWeight="700">Safe State</text>
+                    </svg>
+                  </div>
+
                   <FlowchartSvg
                     title="Banker's Algorithm Safety Check"
-                    caption="Vector SVG diagram exported directly to ReportLab PDF"
+                    caption="Vector SVG diagram exported directly to printable PDF"
                     mermaid={"flowchart LR\nA[Request] --> B[Need <= Available]\nB --> C[Simulate Allocation]\nC --> D[Safe Sequence Found]"}
                     accent="#4F46E5"
                   />
@@ -221,7 +283,7 @@ export default function NotesShowcasePage() {
                   <div className="flex items-center justify-between rounded-xl border border-indigo-300/60 bg-indigo-50/80 px-4 py-3 text-sm text-indigo-950">
                     <span className="flex items-center gap-2 font-sans text-xs font-semibold">
                       <Layers className="h-4 w-4 text-primary" />
-                      Includes inline section/formula editing + ReportLab multi-page vector PDF
+                      Includes inline section/formula editing + multi-page printable PDF
                     </span>
                     <Link href="/notes" className="font-sans text-xs font-bold text-primary hover:underline">
                       Try Live →
@@ -229,7 +291,7 @@ export default function NotesShowcasePage() {
                   </div>
                 </div>
               </div>
-            </ScrollReveal>
+            </div>
           </ParallaxLayer>
         </div>
       </section>

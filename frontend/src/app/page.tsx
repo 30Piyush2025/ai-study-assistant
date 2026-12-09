@@ -20,30 +20,52 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { PublicShell } from "@/components/layout/PublicShell";
-import { ScrollReveal, ParallaxLayer } from "@/components/ui/ScrollEffects";
+import {
+  ScrollReveal,
+  ParallaxLayer,
+  PerspectiveUnfold,
+  KineticTextReveal,
+  VelocityMarquee,
+} from "@/components/ui/ScrollEffects";
 import { getAuthToken } from "@/lib/api";
 
 const WORKFLOW_STEPS = [
   {
     step: "01",
-    title: "Upload & Scan",
-    desc: "Drop in PDFs, scanned textbooks with automatic OCR, or YouTube lecture links.",
+    title: "Add Books or Videos",
+    desc: "Upload textbooks, photo PDFs, or paste any YouTube lecture link in seconds.",
   },
   {
     step: "02",
-    title: "Organize & Plan",
-    desc: "Auto-extract subjects, units, and exam dates into a collision-free study roadmap.",
+    title: "Get Your Exam Timetable",
+    desc: "Auto-build a balanced daily study plan with built-in revision & mock test days.",
   },
   {
     step: "03",
-    title: "Synthesize & Chat",
-    desc: "Generate handwritten notebook PDFs, 8-mode summaries, and citation-grounded RAG answers.",
+    title: "Make Notes & Clear Doubts",
+    desc: "Create handwritten notebook PDFs, formula sheets, and ask your books any doubt.",
   },
   {
     step: "04",
-    title: "Practice & Retain",
-    desc: "Lock in long-term recall with adaptive timed quizzes and SM-2 spaced-repetition decks.",
+    title: "Practice & Remember",
+    desc: "Lock concepts into memory with timed practice tests and smart flip cards.",
   },
+];
+
+const MARQUEE_ROW_1 = [
+  "Scan Books & PDFs",
+  "YouTube Notes",
+  "Exam Timetable",
+  "Handwritten Notes Maker",
+  "Ask Your Books (AI Tutor)",
+];
+
+const MARQUEE_ROW_2 = [
+  "Quick Revision & Formulas",
+  "Practice Tests",
+  "Memory Flip Cards",
+  "Focus Timer (Pomodoro)",
+  "My Study Report",
 ];
 
 export default function LandingPage() {
@@ -56,30 +78,28 @@ export default function LandingPage() {
 
   return (
     <PublicShell>
-      {/* Hero Section with Stitch Kinetic Parallax */}
-      <section className="mx-auto max-w-7xl px-4 pb-16 pt-12 sm:px-6 lg:pb-24 lg:pt-20">
-        <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
-          {/* Left Column */}
-          <ScrollReveal className="space-y-6 lg:col-span-6" y={20}>
+      {/* Hero Section */}
+      <section className="mx-auto max-w-7xl px-4 pb-10 pt-12 sm:px-6 lg:pb-16 lg:pt-20">
+        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+          <div className="space-y-6 lg:col-span-6">
             <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3.5 py-1.5 text-xs font-semibold tracking-wide text-primary">
-              <span className="h-2 w-2 rounded-full bg-primary" />
-              Intelligent Academic Workspace
+              <span className="h-2 w-2 animate-pulse rounded-full bg-primary" />
+              All-in-One Smart Study Workspace
             </div>
 
-            <h1 className="font-heading text-4xl font-extrabold leading-[1.12] tracking-tight text-foreground sm:text-5xl lg:text-[3.2rem]">
-              Master your coursework with an intelligent academic workspace.
+            <h1 className="font-heading text-4xl font-extrabold leading-[1.12] tracking-tight text-foreground sm:text-5xl lg:text-[3.25rem]">
+              Study smarter with notes, timetables, and an AI tutor built for students.
             </h1>
 
             <p className="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-              Unify dense PDFs, YouTube lectures, handwritten notebook PDFs, and SM-2 active
-              recall into one calm, structured Bento studio built for deep focus and exam
-              readiness.
+              Turn messy PDFs and YouTube lectures into handwritten notebook PDFs, clear your
+              doubts directly from your books, and stay exam-ready without stress.
             </p>
 
             <div className="flex flex-wrap items-center gap-3.5 pt-1">
               {isLoggedIn ? (
                 <Button size="lg" onClick={() => router.push("/dashboard")}>
-                  Open My Dashboard <ArrowRight className="h-4 w-4" />
+                  Open Study Home <ArrowRight className="h-4 w-4" />
                 </Button>
               ) : (
                 <>
@@ -90,7 +110,7 @@ export default function LandingPage() {
                   </Link>
                   <Link href="/features">
                     <Button size="lg" variant="outline">
-                      Explore All Modules
+                      Explore Study Tools
                     </Button>
                   </Link>
                 </>
@@ -100,147 +120,162 @@ export default function LandingPage() {
             <div className="flex flex-wrap items-center gap-6 pt-2 text-xs font-medium text-muted-foreground">
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-primary" />
-                Per-User UUID Data Isolation
+                Private Student Account
               </span>
               <span className="flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                Syncs PDFs, OCR &amp; YouTube
+                Works with PDFs &amp; YouTube
               </span>
             </div>
-          </ScrollReveal>
+          </div>
 
-          {/* Right Column: Parallax Multi-Part Bento Preview */}
-          <ParallaxLayer offset={24} className="lg:col-span-6">
-            <ScrollReveal delay={0.1} y={28}>
-              <div className="grid grid-cols-1 gap-4 rounded-2xl border border-border/80 bg-card/75 p-4 shadow-sm backdrop-blur-sm sm:grid-cols-2">
-                {/* Weekly Focus Card */}
-                <Link
-                  href="/tracking"
-                  className="bento-card block border border-border/80 bg-background p-5 shadow-sm hover:border-primary/40"
-                >
-                  <div className="mb-3 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-muted-foreground">Weekly Focus</span>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
-                      <Flame className="h-3 w-3" />
-                      12-day streak
-                    </span>
-                  </div>
-                  <div className="mb-4 flex items-baseline gap-2">
-                    <span className="font-heading text-3xl font-extrabold text-foreground">24.5h</span>
-                    <span className="text-xs font-semibold text-teal-600 dark:text-teal-400">
-                      +18% vs last wk
-                    </span>
-                  </div>
-                  <div className="flex h-16 items-end justify-between gap-1.5 pt-2">
-                    {[
-                      { d: "M", h: "h-7", cls: "bg-primary/20" },
-                      { d: "T", h: "h-10", cls: "bg-primary/35" },
-                      { d: "W", h: "h-8", cls: "bg-primary/25" },
-                      { d: "T", h: "h-14", cls: "bg-primary" },
-                      { d: "F", h: "h-11", cls: "bg-primary/60" },
-                      { d: "S", h: "h-9", cls: "bg-primary/40" },
-                      { d: "S", h: "h-6", cls: "bg-primary/20" },
-                    ].map((bar, idx) => (
-                      <div key={idx} className="flex flex-1 flex-col items-center gap-1">
-                        <div className={`w-full rounded-sm ${bar.h} ${bar.cls}`} />
-                        <span className="text-[10px] font-medium text-muted-foreground">{bar.d}</span>
-                      </div>
-                    ))}
-                  </div>
-                </Link>
-
-                {/* Exam Countdown Card */}
-                <Link
-                  href="/workflow"
-                  className="bento-card flex flex-col justify-between border border-border/80 bg-background p-5 shadow-sm hover:border-primary/40"
-                >
-                  <div>
+          {/* 3D Scroll Perspective Unfold Hero Preview */}
+          <div className="lg:col-span-6">
+            <PerspectiveUnfold>
+              <ParallaxLayer offset={28}>
+                <div className="grid grid-cols-1 gap-4 rounded-2xl border border-border/80 bg-card/85 p-4 shadow-xl backdrop-blur-sm sm:grid-cols-2">
+                  {/* Weekly Focus Card */}
+                  <Link
+                    href="/tracking"
+                    className="bento-card block border border-border/80 bg-background p-5 shadow-sm hover:border-primary/40"
+                  >
                     <div className="mb-3 flex items-center justify-between">
-                      <span className="text-xs font-semibold text-muted-foreground">Exam Countdown</span>
-                      <CalendarDays className="h-4 w-4 text-primary" />
+                      <span className="text-xs font-semibold text-muted-foreground">Study Report</span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                        <Flame className="h-3 w-3" />
+                        12-day streak
+                      </span>
                     </div>
-                    <h3 className="font-heading text-base font-bold text-foreground">
-                      Operating Systems
-                    </h3>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      Midterm • Units 1–4
-                    </p>
-                  </div>
-                  <div className="mt-4">
-                    <div className="mb-2 flex items-baseline justify-between">
-                      <span className="font-heading text-2xl font-extrabold text-primary">6 days</span>
-                      <span className="text-xs font-semibold text-foreground/80">84% ready</span>
+                    <div className="mb-4 flex items-baseline gap-2">
+                      <span className="font-heading text-3xl font-extrabold text-foreground">24.5h</span>
+                      <span className="text-xs font-semibold text-teal-600 dark:text-teal-400">
+                        +18% this week
+                      </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
-                      <div className="h-full w-[84%] rounded-full bg-gradient-to-r from-primary to-teal-500" />
+                    <div className="flex h-16 items-end justify-between gap-1.5 pt-2">
+                      {[
+                        { d: "M", h: "h-7", cls: "bg-primary/20" },
+                        { d: "T", h: "h-10", cls: "bg-primary/35" },
+                        { d: "W", h: "h-8", cls: "bg-primary/25" },
+                        { d: "T", h: "h-14", cls: "bg-primary" },
+                        { d: "F", h: "h-11", cls: "bg-primary/60" },
+                        { d: "S", h: "h-9", cls: "bg-primary/40" },
+                        { d: "S", h: "h-6", cls: "bg-primary/20" },
+                      ].map((bar, idx) => (
+                        <div key={idx} className="flex flex-1 flex-col items-center gap-1">
+                          <div className={`w-full rounded-sm ${bar.h} ${bar.cls}`} />
+                          <span className="text-[10px] font-medium text-muted-foreground">{bar.d}</span>
+                        </div>
+                      ))}
                     </div>
-                  </div>
-                </Link>
+                  </Link>
 
-                {/* Handwritten Notes Preview Card */}
-                <Link
-                  href="/notes-showcase"
-                  className="bento-card block border border-border/80 bg-background p-5 shadow-sm hover:border-primary/40 sm:col-span-2"
-                >
-                  <div className="mb-3 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <PenTool className="h-4 w-4 text-primary" />
-                      <span className="text-xs font-semibold text-foreground/80">
-                        Handwritten Notes Studio Preview
+                  {/* Exam Countdown Card */}
+                  <Link
+                    href="/workflow"
+                    className="bento-card flex flex-col justify-between border border-border/80 bg-background p-5 shadow-sm hover:border-primary/40"
+                  >
+                    <div>
+                      <div className="mb-3 flex items-center justify-between">
+                        <span className="text-xs font-semibold text-muted-foreground">Exam Timetable</span>
+                        <CalendarDays className="h-4 w-4 text-primary" />
+                      </div>
+                      <h3 className="font-heading text-base font-bold text-foreground">
+                        Operating Systems
+                      </h3>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Midterm • Units 1–4
+                      </p>
+                    </div>
+                    <div className="mt-4">
+                      <div className="mb-2 flex items-baseline justify-between">
+                        <span className="font-heading text-2xl font-extrabold text-primary">6 days</span>
+                        <span className="text-xs font-semibold text-foreground/80">84% ready</span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-secondary">
+                        <div className="h-full w-[84%] rounded-full bg-gradient-to-r from-primary to-teal-500" />
+                      </div>
+                    </div>
+                  </Link>
+
+                  {/* Handwritten Notes Preview Card */}
+                  <Link
+                    href="/notes-showcase"
+                    className="bento-card block border border-border/80 bg-background p-5 shadow-sm hover:border-primary/40 sm:col-span-2"
+                  >
+                    <div className="mb-3 flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <PenTool className="h-4 w-4 text-primary" />
+                        <span className="text-xs font-semibold text-foreground/80">
+                          Handwritten Notes Maker
+                        </span>
+                      </div>
+                      <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                        Try Interactive Preview →
                       </span>
                     </div>
-                    <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-                      Explore Studio →
-                    </span>
-                  </div>
-                  <div className="notebook-paper-ruled space-y-2 rounded-lg border border-amber-200/70 p-4 pl-16 text-slate-900">
-                    <div className="flex items-center justify-between">
-                      <span className="font-hand-heading text-lg font-bold text-[#1E3A8A] underline decoration-primary/50 decoration-2 underline-offset-4">
-                        Banker&apos;s Algorithm &amp; Deadlock
-                      </span>
-                      <span className="text-[11px] font-medium text-slate-500">Page 14</span>
+                    <div className="notebook-paper-ruled space-y-2 rounded-lg border border-amber-200/70 p-4 pl-16 text-slate-900">
+                      <div className="flex items-center justify-between">
+                        <span className="font-hand-heading text-lg font-bold text-[#1E3A8A] underline decoration-primary/50 decoration-2 underline-offset-4">
+                          Banker&apos;s Algorithm &amp; Deadlock
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-500">Page 14</span>
+                      </div>
+                      <p className="font-hand-body text-sm leading-relaxed text-slate-800">
+                        Safe state guarantees{" "}
+                        <span className="rounded bg-yellow-200/80 px-1 font-medium text-slate-900">
+                          no circular wait
+                        </span>{" "}
+                        across resource allocation graphs &amp; flowcharts.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px] font-semibold">
+                        <span className="rounded bg-indigo-100 px-2 py-0.5 text-indigo-800">
+                          Memory Flip Cards Linked
+                        </span>
+                        <span className="rounded bg-teal-100 px-2 py-0.5 text-teal-800">
+                          Printable PDF Ready
+                        </span>
+                      </div>
                     </div>
-                    <p className="font-hand-body text-sm leading-relaxed text-slate-800">
-                      Safe state guarantees{" "}
-                      <span className="rounded bg-yellow-200/80 px-1 font-medium text-slate-900">
-                        no circular wait
-                      </span>{" "}
-                      across resource allocation graphs &amp; SVG flowcharts.
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px] font-semibold">
-                      <span className="rounded bg-indigo-100 px-2 py-0.5 text-indigo-800">
-                        SM-2 Flashcards Linked
-                      </span>
-                      <span className="rounded bg-teal-100 px-2 py-0.5 text-teal-800">
-                        Exportable Vector PDF
-                      </span>
-                    </div>
-                  </div>
-                </Link>
-              </div>
-            </ScrollReveal>
-          </ParallaxLayer>
+                  </Link>
+                </div>
+              </ParallaxLayer>
+            </PerspectiveUnfold>
+          </div>
         </div>
       </section>
 
-      {/* Asymmetric Bento Grid of 8 AI Study Tools */}
-      <section id="features" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-20">
+      {/* Dual-Direction Scroll-Velocity Marquee */}
+      <section className="border-y border-border/60 bg-card/40 py-6">
+        <VelocityMarquee items={MARQUEE_ROW_1} baseVelocity={4} />
+        <VelocityMarquee items={MARQUEE_ROW_2} baseVelocity={4} reverse />
+      </section>
+
+      {/* Kinetic Word-by-Word Scrollytelling Statement */}
+      <section className="mx-auto max-w-5xl px-4 py-16 sm:px-6 lg:py-24">
+        <div className="mb-3 text-xs font-bold uppercase tracking-widest text-primary">
+          Built For Clarity
+        </div>
+        <KineticTextReveal
+          text="Stop wasting hours jumping between messy PDFs, long lecture videos, and scattered notebooks. Scan your books, build an exam timetable, clear doubts with exact page numbers, and practice until every chapter sticks."
+          className="font-heading text-2xl font-extrabold leading-snug tracking-tight text-foreground sm:text-4xl"
+        />
+      </section>
+
+      {/* 8 Student-Friendly Study Tools Bento Grid */}
+      <section id="features" className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:py-16">
         <ScrollReveal className="mb-10 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <div className="max-w-2xl">
             <span className="text-xs font-bold uppercase tracking-wider text-primary">
-              Workspace Suite
+              Simple, Clear Study Tools
             </span>
             <h2 className="mt-2 font-heading text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-              Eight specialized AI tools in one cohesive Bento grid.
+              Everything a student needs in one organized workspace.
             </h2>
-            <p className="mt-3 text-base text-muted-foreground">
-              Every stage of the academic workflow—from raw capture to long-term retention—lives in
-              its own distraction-free studio page.
-            </p>
           </div>
           <Link href="/features">
             <Button variant="outline" size="sm">
-              Deep-Dive Features <ArrowRight className="h-3.5 w-3.5" />
+              Open Horizontal Tool Reel <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </Link>
         </ScrollReveal>
@@ -252,15 +287,16 @@ export default function LandingPage() {
                 <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <ScanText className="h-5 w-5" />
                 </div>
-                <h3 className="font-heading text-lg font-bold text-foreground">OCR PDF Scanner</h3>
+                <h3 className="font-heading text-lg font-bold text-foreground">
+                  Scan Books &amp; PDFs
+                </h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  Upload textbooks or image-only scanned PDFs. Automatic Tesseract OCR extracts
-                  clean, searchable pages.
+                  Upload textbooks or photo PDFs to automatically extract clean, searchable text.
                 </p>
               </div>
               <div className="mt-5 flex items-center justify-between rounded-lg border border-border/70 bg-background p-3 text-xs">
                 <span className="font-medium text-foreground/80">Bio_Ch12_Scan.pdf</span>
-                <span className="font-semibold text-teal-600 dark:text-teal-400">OCR Ready</span>
+                <span className="font-semibold text-teal-600 dark:text-teal-400">Text Ready</span>
               </div>
             </div>
           </ScrollReveal>
@@ -271,12 +307,9 @@ export default function LandingPage() {
                 <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
                   <Youtube className="h-5 w-5" />
                 </div>
-                <h3 className="font-heading text-lg font-bold text-foreground">
-                  YouTube Video Studio
-                </h3>
+                <h3 className="font-heading text-lg font-bold text-foreground">YouTube Notes</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  Turn hour-long recorded lectures into timestamped transcripts, clean chapters, and
-                  indexed study material.
+                  Paste any YouTube lecture link to get instant transcripts with timestamps.
                 </p>
               </div>
               <div className="mt-5 flex items-center gap-2 text-xs">
@@ -296,10 +329,10 @@ export default function LandingPage() {
                 <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
                   <CalendarClock className="h-5 w-5" />
                 </div>
-                <h3 className="font-heading text-lg font-bold text-foreground">Syllabus Planner</h3>
+                <h3 className="font-heading text-lg font-bold text-foreground">Exam Timetable</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  Multi-subject timetable generator with ~18% revision reserve, rest days, and
-                  missed-topic rescheduling.
+                  Turn your syllabus &amp; exam date into a daily timetable with revision &amp; rest
+                  days.
                 </p>
               </div>
               <div className="mt-5 space-y-1.5 text-xs">
@@ -311,7 +344,7 @@ export default function LandingPage() {
                 </div>
                 <div className="flex items-center justify-between text-foreground/80">
                   <span className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-teal-500" /> Mock Revision Block
+                    <span className="h-1.5 w-1.5 rounded-full bg-teal-500" /> Mock Revision Day
                   </span>
                   <span className="text-muted-foreground">Sun</span>
                 </div>
@@ -329,18 +362,18 @@ export default function LandingPage() {
                   <PenTool className="h-5 w-5" />
                 </div>
                 <h3 className="font-heading text-lg font-bold text-foreground">
-                  Handwritten Notes PDF Studio
+                  Handwritten Notes Maker
                 </h3>
                 <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted-foreground">
-                  Generate ruled, grid, or plain notebook pages in English or Hinglish with pure SVG
-                  flowcharts, radial mind maps, and ReportLab vector PDF export.
+                  Create realistic ruled, grid, or plain notebook pages in English or Hinglish with
+                  flowcharts, mind maps, and printable PDFs.
                 </p>
               </div>
               <div className="mt-5 flex items-center justify-between rounded-lg border border-border/70 bg-background p-3.5 text-xs">
                 <div className="flex items-center gap-2.5">
                   <Highlighter className="h-4 w-4 text-primary" />
                   <span className="font-medium text-foreground/80">
-                    SVG diagrams + inline editor + PDF parity
+                    Diagrams + inline editor + PDF export
                   </span>
                 </div>
                 <span className="font-semibold text-primary">Interactive Demo →</span>
@@ -355,11 +388,11 @@ export default function LandingPage() {
                   <MessageSquareText className="h-5 w-5" />
                 </div>
                 <h3 className="font-heading text-lg font-bold text-foreground">
-                  Grounded RAG Chat
+                  Ask Your Books (AI Tutor)
                 </h3>
                 <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted-foreground">
-                  Ask questions across your uploaded PDFs and video transcripts with streaming SSE
-                  responses, inline page citations, and out-of-scope refusal.
+                  Ask any doubt from your uploaded PDFs and video lectures and get answers with
+                  exact page numbers.
                 </p>
               </div>
               <div className="mt-5 flex items-center justify-between gap-3 rounded-lg border border-border/70 bg-background p-3.5 text-xs">
@@ -379,10 +412,11 @@ export default function LandingPage() {
                 <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400">
                   <FileText className="h-5 w-5" />
                 </div>
-                <h3 className="font-heading text-lg font-bold text-foreground">8-Mode Summarizer</h3>
+                <h3 className="font-heading text-lg font-bold text-foreground">
+                  Quick Revision &amp; Formulas
+                </h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  Distill any material into short briefs, chapter notes, formula sheets, or
-                  last-minute revision guides.
+                  Get 1-page chapter summaries, key definitions, or formula sheets in 1 click.
                 </p>
               </div>
               <div className="mt-5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
@@ -393,7 +427,7 @@ export default function LandingPage() {
                   Definitions
                 </span>
                 <span className="rounded-md bg-secondary px-2.5 py-1 text-muted-foreground">
-                  Revision
+                  Short Notes
                 </span>
               </div>
             </div>
@@ -405,14 +439,13 @@ export default function LandingPage() {
                 <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
                   <CheckSquare className="h-5 w-5" />
                 </div>
-                <h3 className="font-heading text-lg font-bold text-foreground">Adaptive Quiz</h3>
+                <h3 className="font-heading text-lg font-bold text-foreground">Practice Tests</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  Timed MCQs, True/False, and Short Answer drills with automatic grading and topic
-                  breakdown.
+                  Take timed MCQs, True/False, and short-answer drills with instant explanations.
                 </p>
               </div>
               <div className="mt-5 flex items-center justify-between rounded-lg border border-border/70 bg-background p-3 text-xs">
-                <span className="font-medium text-muted-foreground">Timed Mode</span>
+                <span className="font-medium text-muted-foreground">Timed Mock</span>
                 <span className="font-semibold text-primary">9/10 Correct</span>
               </div>
             </div>
@@ -425,11 +458,10 @@ export default function LandingPage() {
                   <Layers className="h-5 w-5" />
                 </div>
                 <h3 className="font-heading text-lg font-bold text-foreground">
-                  3D SM-2 Flashcards
+                  Memory Flip Cards
                 </h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                  Spaced-repetition decks powered by SuperMemo-2 to schedule cards right before
-                  forgetting.
+                  Smart flip cards that schedule revisions right before you forget a topic.
                 </p>
               </div>
               <div className="mt-5 grid grid-cols-3 gap-2 text-center text-[11px] font-semibold">
@@ -448,14 +480,14 @@ export default function LandingPage() {
       <section id="how-it-works" className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:py-20">
         <ScrollReveal className="mx-auto mb-12 max-w-2xl text-center">
           <span className="text-xs font-bold uppercase tracking-wider text-primary">
-            How it works
+            How It Works
           </span>
           <h2 className="mt-2 font-heading text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-            From raw materials to exam mastery in four steps.
+            From raw textbooks to exam confidence in four simple steps.
           </h2>
           <div className="mt-4">
             <Link href="/workflow" className="text-sm font-semibold text-primary hover:underline">
-              Experience the interactive 3D Workflow Stack →
+              See the 3D Scroll Timeline →
             </Link>
           </div>
         </ScrollReveal>
@@ -480,32 +512,32 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Tracking & Mastery CTA Band */}
+      {/* Tracking & Focus CTA */}
       <section id="tracking" className="mx-auto max-w-7xl px-4 pb-20 sm:px-6">
         <ScrollReveal>
           <div className="bento-card flex flex-col items-start justify-between gap-8 border border-border/80 bg-card p-8 shadow-sm sm:p-10 lg:flex-row lg:items-center">
             <div className="max-w-xl">
               <span className="text-xs font-bold uppercase tracking-wider text-primary">
-                Progress Tracking &amp; Focus Studio
+                My Study Report &amp; Focus Timer
               </span>
               <h2 className="mt-2 font-heading text-2xl font-extrabold text-foreground sm:text-3xl">
-                Built to keep your study streaks and exam readiness visible.
+                Track every study hour, focus sprint, and weak chapter effortlessly.
               </h2>
               <p className="mt-2.5 text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Monitor weekly focus hours, built-in Pomodoro sprints, spaced-repetition due
-                queues, and weak-topic analytics in one calm dashboard.
+                Use the built-in 25-minute Focus Timer with calming sounds and watch your weekly
+                study chart grow automatically.
               </p>
             </div>
             <div className="flex shrink-0 flex-wrap items-center gap-3">
               <Link href="/tracking">
                 <Button size="lg" variant="outline">
-                  Preview Analytics
+                  View Study Report Demo
                 </Button>
               </Link>
               {isLoggedIn ? (
                 <Link href="/dashboard">
                   <Button size="lg">
-                    Open Dashboard <ArrowRight className="h-4 w-4" />
+                    Open Study Home <ArrowRight className="h-4 w-4" />
                   </Button>
                 </Link>
               ) : (

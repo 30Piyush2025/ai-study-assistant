@@ -119,6 +119,8 @@ export interface UploadedDocument {
   created_at: string;
 }
 
+export type NoteStyle = "notebook" | "cornell" | "cheat_sheet" | "step_by_step" | "qa_flash";
+
 export interface NoteSection {
   heading: string;
   summary: string;
@@ -132,6 +134,8 @@ export interface StructuredNoteContent {
   title: string;
   subject: string;
   note_mode: string;
+  note_style?: NoteStyle | string;
+  custom_instructions?: string;
   detail_level: string;
   language: string;
   keywords: string[];
@@ -150,11 +154,13 @@ export interface GeneratedNoteSummary {
   title: string;
   subject: string;
   note_mode: "diagram_theory" | "theory_only" | "diagram_only" | string;
+  note_style?: NoteStyle | string;
+  custom_instructions?: string;
   detail_level?: string;
   language: string;
   paper_style: "ruled" | "plain" | "grid" | string;
   ink_color: "blue" | "black" | string;
-  options?: Record<string, boolean>;
+  options?: Record<string, boolean | string | null | undefined>;
   structured_content?: StructuredNoteContent;
   has_pdf?: boolean;
   created_at: string;

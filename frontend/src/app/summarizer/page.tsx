@@ -96,9 +96,9 @@ export default function SummarizerPage() {
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       <Card className="h-fit p-5 lg:col-span-4">
-        <h2 className="text-base font-semibold">AI Summarizer Studio</h2>
+        <h2 className="text-base font-semibold">Quick Revision &amp; Formulas</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Condense textbooks, PDFs, or transcripts into 8 targeted study formats.
+          Get 1-page summaries, key definitions, and formula sheets in 1 click.
         </p>
 
         <form onSubmit={handleSummarize} className="mt-4 space-y-3.5">

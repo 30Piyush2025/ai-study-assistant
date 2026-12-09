@@ -14,7 +14,12 @@ import {
   Network,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { GeneratedNoteSummary, StructuredNoteContent, UploadedDocument } from "@/lib/types";
+import {
+  GeneratedNoteSummary,
+  NoteStyle,
+  StructuredNoteContent,
+  UploadedDocument,
+} from "@/lib/types";
 import {
   Badge,
   Button,
@@ -27,6 +32,61 @@ import {
 } from "@/components/ui/primitives";
 import { FlowchartSvg, MindMapSvg } from "@/components/ui/DiagramSvg";
 import { cn } from "@/lib/utils";
+
+const NOTE_STYLE_OPTIONS: Array<{
+  value: NoteStyle;
+  label: string;
+  hint: string;
+}> = [
+  {
+    value: "notebook",
+    label: "Classic Notebook",
+    hint: "Structured headings, definitions, examples & neat margin cues.",
+  },
+  {
+    value: "cornell",
+    label: "Cornell Method",
+    hint: "Margin cue questions paired with concise notes & bottom recap.",
+  },
+  {
+    value: "cheat_sheet",
+    label: "Exam Cheat Sheet",
+    hint: "High-density formulas, keywords & rapid-fire facts at a glance.",
+  },
+  {
+    value: "step_by_step",
+    label: "Step-by-Step Guide",
+    hint: "Ordered derivations, procedures & worked walkthroughs.",
+  },
+  {
+    value: "qa_flash",
+    label: "Active Recall Q&A",
+    hint: "Question-led sections built for self-testing before exams.",
+  },
+];
+
+const NOTE_STYLE_LABELS: Record<string, string> = Object.fromEntries(
+  NOTE_STYLE_OPTIONS.map((opt) => [opt.value, opt.label])
+);
+
+function formatNoteStyleLabel(style?: string): string {
+  if (!style) return NOTE_STYLE_LABELS.notebook;
+  return NOTE_STYLE_LABELS[style] || style.replace(/_/g, " ");
+}
+
+function resolveNoteStyle(note: GeneratedNoteSummary): NoteStyle | undefined {
+  const raw = note.note_style || note.structured_content?.note_style;
+  if (
+    raw === "notebook" ||
+    raw === "cornell" ||
+    raw === "cheat_sheet" ||
+    raw === "step_by_step" ||
+    raw === "qa_flash"
+  ) {
+    return raw;
+  }
+  return undefined;
+}
 
 function highlightText(text: string, keywords: string[], enabled: boolean) {
   if (!enabled || !keywords.length || !text) return text;
@@ -61,6 +121,8 @@ export default function NotesStudioPage() {
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("General");
   const [noteMode, setNoteMode] = useState<"diagram_theory" | "theory_only" | "diagram_only">("diagram_theory");
+  const [noteStyle, setNoteStyle] = useState<NoteStyle>("notebook");
+  const [customInstructions, setCustomInstructions] = useState("");
   const [detailLevel, setDetailLevel] = useState<"short" | "detailed">("detailed");
   const [language, setLanguage] = useState<"English" | "Hinglish">("English");
   const [paperStyle, setPaperStyle] = useState<"ruled" | "plain" | "grid">("ruled");
@@ -79,6 +141,18 @@ export default function NotesStudioPage() {
   const [editTitle, setEditTitle] = useState("");
   const [editDraft, setEditDraft] = useState<StructuredNoteContent | null>(null);
 
+  const syncNoteControls = (note: GeneratedNoteSummary) => {
+    const matchedStyle = resolveNoteStyle(note);
+    if (matchedStyle) setNoteStyle(matchedStyle);
+    const optCustom = note.options?.custom_instructions;
+    setCustomInstructions(
+      note.custom_instructions ||
+        note.structured_content?.custom_instructions ||
+        (typeof optCustom === "string" ? optCustom : "") ||
+        ""
+    );
+  };
+
   const loadAll = async () => {
     try {
       const [docsRes, notesRes] = await Promise.all([
@@ -88,7 +162,9 @@ export default function NotesStudioPage() {
       setDocs(docsRes.documents);
       setLibrary(notesRes.notes);
       if (!activeNote && notesRes.notes.length > 0) {
-        setActiveNote(notesRes.notes[0]);
+        const firstNote = notesRes.notes[0];
+        setActiveNote(firstNote);
+        syncNoteControls(firstNote);
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to load notes studio", "error");
@@ -109,6 +185,8 @@ export default function NotesStudioPage() {
     title: title || undefined,
     subject,
     note_mode: noteMode,
+    note_style: noteStyle,
+    custom_instructions: customInstructions.trim() || undefined,
     detail_level: detailLevel,
     language,
     paper_style: paperStyle,
@@ -221,9 +299,11 @@ export default function NotesStudioPage() {
         <Card className="p-6 shadow-sm">
           <div className="mb-5 flex items-center justify-between">
             <div>
-              <h2 className="font-heading text-lg font-bold text-foreground">Studio Controls</h2>
+              <h2 className="font-heading text-lg font-bold text-foreground">
+                Handwritten Notes Maker
+              </h2>
               <p className="text-xs text-muted-foreground">
-                Configure your AI handwritten study sheet
+                Customize your notebook pages &amp; printable PDF
               </p>
             </div>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -307,6 +387,54 @@ export default function NotesStudioPage() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Note Style Selector */}
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                Note Style
+              </label>
+              <div className="grid grid-cols-1 gap-1.5">
+                {NOTE_STYLE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setNoteStyle(opt.value)}
+                    className={cn(
+                      "flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all",
+                      noteStyle === opt.value
+                        ? "border-primary bg-primary/10 text-foreground shadow-sm"
+                        : "border-border/80 bg-background/60 text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "text-xs font-semibold",
+                        noteStyle === opt.value ? "text-primary" : "text-foreground"
+                      )}
+                    >
+                      {opt.label}
+                    </span>
+                    <span className="text-[11px] leading-snug text-muted-foreground">
+                      {opt.hint}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Optional Custom Focus Instructions */}
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                Custom Focus Instructions{" "}
+                <span className="font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <Input
+                placeholder="Focus on numericals, edge cases, or comparison tables"
+                maxLength={500}
+                value={customInstructions}
+                onChange={(e) => setCustomInstructions(e.target.value)}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -455,6 +583,7 @@ export default function NotesStudioPage() {
                   onClick={() => {
                     setActiveNote(n);
                     setEditMode(false);
+                    syncNoteControls(n);
                   }}
                   className={cn(
                     "flex cursor-pointer items-center justify-between rounded-xl border p-2.5 text-xs transition-all",
@@ -463,9 +592,14 @@ export default function NotesStudioPage() {
                       : "border-border/80 bg-background/60 hover:bg-secondary"
                   )}
                 >
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold">{n.title}</div>
-                    <div className="text-[11px] text-muted-foreground">
+                  <div className="min-w-0 flex-1 pr-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-semibold">{n.title}</span>
+                      <Badge variant="indigo" className="shrink-0 px-1.5 py-0 text-[10px]">
+                        {formatNoteStyleLabel(n.note_style || n.structured_content?.note_style)}
+                      </Badge>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
                       {n.note_mode.replace("_", " ")} · {n.paper_style} · {n.language}
                     </div>
                   </div>
@@ -497,7 +631,10 @@ export default function NotesStudioPage() {
           <>
             <Card className="flex flex-wrap items-center justify-between gap-2 p-3.5">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="indigo">{activeNote.note_mode.replace("_", " ")}</Badge>
+                <Badge variant="indigo">
+                  {formatNoteStyleLabel(activeNote.note_style || sc.note_style)}
+                </Badge>
+                <Badge>{activeNote.note_mode.replace("_", " ")}</Badge>
                 <Badge>{activePaper} paper</Badge>
                 <Badge>{activeInk} ink</Badge>
                 <Badge variant="success">{activeNote.language}</Badge>
