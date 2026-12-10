@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     AI_PROVIDER: str = "gemini"
 
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
 
     GROQ_API_KEY: str = ""

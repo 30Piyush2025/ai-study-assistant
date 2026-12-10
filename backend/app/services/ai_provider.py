@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
 import httpx
@@ -19,6 +20,43 @@ class AIProviderError(Exception):
     """Raised when an external AI provider fails cleanly."""
 
 
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+CURATED_GEMINI_MODELS: List[str] = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.8-flash",
+    "gemini-3-flash-preview",
+    "gemini-3.5-pro",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.0-flash",
+]
+
+_NON_CHAT_GEMINI_KEYWORDS = (
+    "embedding",
+    "imagen",
+    "veo",
+    "tts",
+    "native-audio",
+    "robotics",
+    "computer-use",
+    "deep-research",
+    "aqa",
+    "bisect",
+)
+
+CURATED_GROQ_MODELS: List[str] = [
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+    "openai/gpt-oss-120b",
+    "mixtral-8x7b-32768",
+]
+
+_NON_CHAT_GROQ_KEYWORDS = ("whisper", "tts", "guard", "orpheus", "playai")
+
+
 def is_vertex_express_key(key: str) -> bool:
     """Return True when the Gemini API key is a Google Vertex AI Express key (`AQ.`)."""
     return (key or "").strip().startswith("AQ.")
@@ -26,7 +64,7 @@ def is_vertex_express_key(key: str) -> bool:
 
 def normalize_gemini_model(model: Optional[str], default: Optional[str] = None) -> str:
     """Normalize user-saved Gemini model IDs, fixing blank or shorthand values like 'gemini'."""
-    fallback = (default or settings.GEMINI_MODEL or "gemini-2.5-flash").strip()
+    fallback = (default or settings.GEMINI_MODEL or DEFAULT_GEMINI_MODEL).strip()
     clean = (model or "").strip()
     if not clean or clean.lower() == "gemini" or " " in clean:
         return fallback
@@ -77,9 +115,15 @@ class AIProviderService:
     def gemini_endpoint(self, action: str, model: Optional[str] = None) -> str:
         return self.gemini_endpoints(action, model)[0]
 
-    def _post_gemini(self, action: str, payload: Dict[str, Any], timeout: Optional[float] = None) -> httpx.Response:
+    def _post_gemini(
+        self,
+        action: str,
+        payload: Dict[str, Any],
+        timeout: Optional[float] = None,
+        model: Optional[str] = None,
+    ) -> httpx.Response:
         """POST to Gemini REST endpoint with automatic AI Studio -> Vertex Express fallback for AQ. keys."""
-        endpoints = self.gemini_endpoints(action)
+        endpoints = self.gemini_endpoints(action, model=model)
         req_timeout = timeout if timeout is not None else settings.AI_REQUEST_TIMEOUT
         first_err_resp: Optional[httpx.Response] = None
         with httpx.Client(timeout=req_timeout) as client:
@@ -457,45 +501,316 @@ class AIProviderService:
                 "error": f"Gemini Google Search network error: {exc}",
             }
 
+    def _list_ai_studio_models(self) -> Tuple[bool, List[str]]:
+        """Query Google AI Studio GET /v1beta/models for generateContent-capable Gemini models."""
+        try:
+            with httpx.Client(timeout=8.0) as client:
+                resp = client.get(
+                    "https://generativelanguage.googleapis.com/v1beta/models",
+                    headers={"x-goog-api-key": self.gemini_key},
+                    params={"pageSize": 100},
+                )
+            if resp.status_code != 200:
+                return False, []
+            raw_models = (resp.json() or {}).get("models") or []
+            discovered: List[str] = []
+            for item in raw_models:
+                if not isinstance(item, dict):
+                    continue
+                methods = item.get("supportedGenerationMethods") or []
+                if "generateContent" not in methods:
+                    continue
+                name = str(item.get("name") or "")
+                if name.startswith("models/"):
+                    name = name[len("models/"):]
+                low = name.lower()
+                if not low.startswith("gemini-"):
+                    continue
+                if any(bad in low for bad in _NON_CHAT_GEMINI_KEYWORDS):
+                    continue
+                if name and name not in discovered:
+                    discovered.append(name)
+            return True, discovered
+        except Exception:
+            return False, []
+
+    def _probe_gemini_model(
+        self,
+        model_name: str,
+        use_vertex_only: bool = False,
+        use_studio_only: bool = False,
+    ) -> Tuple[str, int, str, str]:
+        """Probe a single Gemini model with a 1-token generateContent check."""
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": "OK"}]}],
+            "generationConfig": {"temperature": 0.0, "maxOutputTokens": 1},
+        }
+        try:
+            if use_vertex_only:
+                url = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{model_name}:generateContent"
+                with httpx.Client(timeout=10.0) as client:
+                    resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+            elif use_studio_only:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                with httpx.Client(timeout=10.0) as client:
+                    resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+            else:
+                resp = self._post_gemini("generateContent", payload, timeout=10.0, model=model_name)
+                url = str(resp.url)
+            msg = "" if resp.status_code == 200 else _extract_error_message(resp)
+            return model_name, resp.status_code, msg, url
+        except Exception as exc:
+            return model_name, 0, str(exc), ""
+
+    def discover_gemini_models(self) -> Dict[str, Any]:
+        """Probe usable Gemini models for the active key (supports AIza, Studio AQ., and Vertex AQ.)."""
+        studio_catalog_ok, studio_models = self._list_ai_studio_models()
+
+        # Build prioritized deduplicated candidate list capped at 9 probes for speed & quota safety.
+        ordered_candidates: List[str] = []
+        for cand in [self.gemini_model, *CURATED_GEMINI_MODELS, *studio_models]:
+            c = (cand or "").strip()
+            if c and c not in ordered_candidates:
+                ordered_candidates.append(c)
+        probe_list = ordered_candidates[:9]
+
+        # Probe the selected model first to detect endpoint family (AI Studio vs Vertex Express)
+        first_model = probe_list[0]
+        _, first_status, first_err, first_url = self._probe_gemini_model(
+            first_model,
+            use_studio_only=studio_catalog_ok,
+        )
+        detected_vertex = "aiplatform.googleapis.com" in first_url and first_status in (200, 429)
+        if not detected_vertex and self.is_vertex_key and not studio_catalog_ok and first_status != 200:
+            # Selected model may be 404 on Vertex Express; test Vertex Express vs AI Studio on default model too.
+            probe_vertex_only = "aiplatform.googleapis.com" in first_url and first_status in (400, 404)
+        else:
+            probe_vertex_only = detected_vertex
+
+        results: Dict[str, Tuple[int, str, str]] = {first_model: (first_status, first_err, first_url)}
+        key_rejected = first_status in (0, 401, 403) or (
+            first_status == 400 and "api key" in (first_err or "").lower()
+        )
+        remaining = [] if key_rejected else probe_list[1:]
+        if remaining:
+            with ThreadPoolExecutor(max_workers=min(6, len(remaining))) as pool:
+                futures = {
+                    pool.submit(
+                        self._probe_gemini_model,
+                        m,
+                        probe_vertex_only,
+                        studio_catalog_ok,
+                    ): m
+                    for m in remaining
+                }
+                for fut in as_completed(futures):
+                    m_name, code, msg, url = fut.result()
+                    results[m_name] = (code, msg, url)
+
+        usable_models: List[str] = []
+        vertex_hit = detected_vertex
+        for m in probe_list:
+            code, _, url = results.get(m, (0, "", ""))
+            if code in (200, 429):
+                usable_models.append(m)
+                if "aiplatform.googleapis.com" in url:
+                    vertex_hit = True
+
+        # Append extra live AI Studio models beyond our 9-probe cap only if key is verified Studio and didn't 404 everything.
+        if studio_catalog_ok and usable_models:
+            for extra in studio_models:
+                if extra not in results and extra not in usable_models and len(usable_models) < 15:
+                    # Exclude known-blocked 2.5 models if probing proved 2.5 is blocked on this key.
+                    if extra.startswith("gemini-2.5") and any(
+                        m.startswith("gemini-2.5") and results.get(m, (0, "", ""))[0] == 404 for m in results
+                    ):
+                        continue
+                    usable_models.append(extra)
+
+        return {
+            "usable_models": usable_models,
+            "selected_status": first_status,
+            "selected_error": first_err,
+            "selected_url": first_url,
+            "used_vertex": vertex_hit,
+        }
+
+    def discover_groq_models(self) -> Dict[str, Any]:
+        """Fetch active chat models from Groq and verify the selected Groq model."""
+        available_models: List[str] = []
+        list_err = ""
+        list_status = 0
+        try:
+            with httpx.Client(timeout=10.0) as client:
+                m_resp = client.get(
+                    "https://api.groq.com/openai/v1/models",
+                    headers={"Authorization": f"Bearer {self.groq_key}"},
+                )
+                list_status = m_resp.status_code
+                if m_resp.status_code == 200:
+                    rows = (m_resp.json() or {}).get("data") or []
+                    fetched = [
+                        str(r.get("id") or "").strip()
+                        for r in rows
+                        if isinstance(r, dict)
+                        and str(r.get("id") or "").strip()
+                        and not any(bad in str(r.get("id") or "").lower() for bad in _NON_CHAT_GROQ_KEYWORDS)
+                    ]
+                    # Prioritize familiar models first, then remaining live chat models
+                    for fav in CURATED_GROQ_MODELS:
+                        if fav in fetched and fav not in available_models:
+                            available_models.append(fav)
+                    for item in sorted(fetched):
+                        if item not in available_models:
+                            available_models.append(item)
+                else:
+                    list_err = _extract_error_message(m_resp)
+
+                c_resp = client.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {self.groq_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": self.groq_model,
+                        "messages": [{"role": "user", "content": "Reply with OK."}],
+                        "max_tokens": 4,
+                        "temperature": 0,
+                    },
+                )
+            return {
+                "available_models": available_models,
+                "selected_status": c_resp.status_code,
+                "selected_error": "" if c_resp.status_code == 200 else _extract_error_message(c_resp),
+                "list_status": list_status,
+                "list_error": list_err,
+            }
+        except Exception as exc:
+            return {
+                "available_models": available_models,
+                "selected_status": 0,
+                "selected_error": str(exc),
+                "list_status": list_status,
+                "list_error": list_err,
+            }
+
     def verify_credentials(self, target_provider: Optional[str] = None) -> Dict[str, Any]:
-        """Run a lightweight live check against the configured Gemini or Groq API key."""
+        """Verify Gemini or Groq API key AND return the usable models supported by that key."""
         prov = (target_provider or self.provider or "gemini").strip().lower()
         if prov == "groq":
             if not self.groq_key:
-                return {"ok": False, "provider": "groq", "key_type": "none", "model": self.groq_model, "detail": "No Groq API key is configured."}
-            try:
-                with httpx.Client(timeout=15.0) as client:
-                    resp = client.post(
-                        "https://api.groq.com/openai/v1/chat/completions",
-                        headers={"Authorization": f"Bearer {self.groq_key}", "Content-Type": "application/json"},
-                        json={
-                            "model": self.groq_model,
-                            "messages": [{"role": "user", "content": "Reply with OK."}],
-                            "max_tokens": 8,
-                            "temperature": 0,
-                        },
-                    )
-                if resp.status_code == 200:
-                    return {"ok": True, "provider": "groq", "key_type": "groq", "model": self.groq_model, "detail": "Groq API key verified."}
-                return {"ok": False, "provider": "groq", "key_type": "groq", "model": self.groq_model, "detail": f"Groq returned ({resp.status_code}): {_extract_error_message(resp)}"}
-            except Exception as exc:
-                return {"ok": False, "provider": "groq", "key_type": "groq", "model": self.groq_model, "detail": f"Groq check failed: {exc}"}
+                return {
+                    "ok": False,
+                    "provider": "groq",
+                    "key_type": "none",
+                    "model": self.groq_model,
+                    "available_models": [],
+                    "endpoint_label": "",
+                    "detail": "No Groq API key is configured.",
+                }
+            res = self.discover_groq_models()
+            avail = res["available_models"]
+            if res["selected_status"] == 200:
+                if self.groq_model not in avail:
+                    avail = [self.groq_model, *avail]
+                return {
+                    "ok": True,
+                    "provider": "groq",
+                    "key_type": "groq",
+                    "model": self.groq_model,
+                    "available_models": avail,
+                    "endpoint_label": "Groq",
+                    "detail": f"Groq API key verified ({len(avail)} models available).",
+                }
+            if avail:
+                return {
+                    "ok": False,
+                    "provider": "groq",
+                    "key_type": "groq",
+                    "model": self.groq_model,
+                    "available_models": avail,
+                    "endpoint_label": "Groq",
+                    "detail": (
+                        f"Model '{self.groq_model}' is unavailable ({res['selected_status']}). "
+                        f"Select one of the {len(avail)} usable models loaded in the Groq Model dropdown above (e.g. {avail[0]})."
+                    ),
+                }
+            err_code = res["selected_status"] or res["list_status"]
+            err_msg = res["selected_error"] or res["list_error"] or "Verification failed."
+            detail = f"Groq returned ({err_code}): {err_msg}" if err_code else f"Groq check failed: {err_msg}"
+            return {
+                "ok": False,
+                "provider": "groq",
+                "key_type": "groq",
+                "model": self.groq_model,
+                "available_models": [],
+                "endpoint_label": "Groq",
+                "detail": detail,
+            }
 
         if not self.gemini_key:
-            return {"ok": False, "provider": "gemini", "key_type": "none", "model": self.gemini_model, "detail": "No Gemini API key is configured."}
+            return {
+                "ok": False,
+                "provider": "gemini",
+                "key_type": "none",
+                "model": self.gemini_model,
+                "available_models": [],
+                "endpoint_label": "",
+                "detail": "No Gemini API key is configured.",
+            }
 
         key_type = "auth_key" if self.is_vertex_key else "ai_studio"
-        payload = {
-            "contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
-            "generationConfig": self.gemini_generation_config(temperature=0.0, disable_thinking=True, max_output_tokens=8),
-        }
         try:
-            resp = self._post_gemini("generateContent", payload, timeout=15.0)
-            if resp.status_code == 200:
-                used_vertex = self.is_vertex_key and "aiplatform.googleapis.com" in str(resp.url)
-                label = "Vertex AI Express" if used_vertex else "Google AI Studio"
-                resolved_type = "vertex_express" if used_vertex else "ai_studio"
-                return {"ok": True, "provider": "gemini", "key_type": resolved_type, "model": self.gemini_model, "detail": f"Gemini ({label}) API key verified."}
-            return {"ok": False, "provider": "gemini", "key_type": key_type, "model": self.gemini_model, "detail": f"Gemini returned ({resp.status_code}): {_extract_error_message(resp)}"}
+            disc = self.discover_gemini_models()
+            usable = disc["usable_models"]
+            used_vertex = bool(disc["used_vertex"] and self.is_vertex_key)
+            label = "Vertex AI Express" if used_vertex else "Google AI Studio"
+            resolved_type = "vertex_express" if used_vertex else "ai_studio"
+
+            if disc["selected_status"] == 200:
+                if self.gemini_model not in usable:
+                    usable = [self.gemini_model, *usable]
+                return {
+                    "ok": True,
+                    "provider": "gemini",
+                    "key_type": resolved_type,
+                    "model": self.gemini_model,
+                    "available_models": usable,
+                    "endpoint_label": label,
+                    "detail": f"Gemini ({label}) verified! Loaded {len(usable)} usable models into the dropdown above.",
+                }
+
+            if usable:
+                return {
+                    "ok": False,
+                    "provider": "gemini",
+                    "key_type": resolved_type,
+                    "model": self.gemini_model,
+                    "available_models": usable,
+                    "endpoint_label": label,
+                    "detail": (
+                        f"Model '{self.gemini_model}' is not available for this {label} key ({disc['selected_status']}). "
+                        f"Choose one of the {len(usable)} working models loaded above (e.g. {usable[0]}) and click Test Key again."
+                    ),
+                }
+
+            err_code = disc["selected_status"]
+            err_msg = disc["selected_error"] or "Verification failed."
+            detail = f"Gemini returned ({err_code}): {err_msg}" if err_code else f"Gemini check failed: {err_msg}"
+            return {
+                "ok": False,
+                "provider": "gemini",
+                "key_type": key_type,
+                "model": self.gemini_model,
+                "available_models": [],
+                "endpoint_label": "",
+                "detail": detail,
+            }
         except Exception as exc:
-            return {"ok": False, "provider": "gemini", "key_type": key_type, "model": self.gemini_model, "detail": f"Gemini check failed: {exc}"}
+            return {
+                "ok": False,
+                "provider": "gemini",
+                "key_type": key_type,
+                "model": self.gemini_model,
+                "available_models": [],
+                "endpoint_label": "",
+                "detail": f"Gemini check failed: {exc}",
+            }

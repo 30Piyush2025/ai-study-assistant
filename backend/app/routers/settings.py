@@ -124,9 +124,9 @@ def test_api_key(
     prov = (payload.provider or us.ai_provider or "gemini").strip().lower()
     raw_key = (payload.api_key or "").strip()
     if prov == "gemini" and raw_key.startswith("gsk_"):
-        return {"ok": False, "provider": "gemini", "key_type": "mismatch", "model": us.gemini_model, "detail": "This looks like a Groq key (gsk_...). Switch Primary Provider to Groq or paste a Gemini key."}
+        return {"ok": False, "provider": "gemini", "key_type": "mismatch", "model": us.gemini_model, "available_models": [], "endpoint_label": "", "detail": "This looks like a Groq key (gsk_...). Switch Primary Provider to Groq or paste a Gemini key."}
     if prov == "groq" and raw_key.startswith(("AIza", "AQ.")):
-        return {"ok": False, "provider": "groq", "key_type": "mismatch", "model": us.groq_model, "detail": "This looks like a Gemini key (AIza... or AQ....). Switch Primary Provider to Gemini or paste a Groq key."}
+        return {"ok": False, "provider": "groq", "key_type": "mismatch", "model": us.groq_model, "available_models": [], "endpoint_label": "", "detail": "This looks like a Gemini key (AIza... or AQ....). Switch Primary Provider to Gemini or paste a Groq key."}
 
     temp = UserSetting(
         user_id=us.user_id,

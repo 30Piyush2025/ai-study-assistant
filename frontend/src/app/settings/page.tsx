@@ -4,14 +4,20 @@ import React, { useEffect, useState } from "react";
 import { Save, KeyRound, UserCheck, LogOut, ShieldCheck, CheckCircle2, AlertCircle } from "lucide-react";
 
 const GEMINI_MODEL_OPTIONS = [
-  "gemini-2.5-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.8-flash",
+  "gemini-3-flash-preview",
+  "gemini-3.5-pro",
   "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
   "gemini-2.5-pro",
 ];
 
 const GROQ_MODEL_OPTIONS = [
   "llama-3.3-70b-versatile",
   "llama-3.1-8b-instant",
+  "openai/gpt-oss-120b",
   "mixtral-8x7b-32768",
 ];
 import { api, setAuthToken } from "@/lib/api";
@@ -34,12 +40,20 @@ export default function SettingsPage() {
 
   // Settings form
   const [aiProvider, setAiProvider] = useState<"gemini" | "groq">("gemini");
-  const [geminiModel, setGeminiModel] = useState("gemini-2.5-flash");
+  const [geminiModel, setGeminiModel] = useState("gemini-3.5-flash-lite");
   const [groqModel, setGroqModel] = useState("llama-3.3-70b-versatile");
+  const [availableGeminiModels, setAvailableGeminiModels] = useState<string[] | null>(null);
+  const [availableGroqModels, setAvailableGroqModels] = useState<string[] | null>(null);
+  const [keyEndpointLabel, setKeyEndpointLabel] = useState("");
   const [customGeminiKey, setCustomGeminiKey] = useState("");
   const [customGroqKey, setCustomGroqKey] = useState("");
   const [testingKey, setTestingKey] = useState(false);
-  const [testResult, setTestResult] = useState<{ ok: boolean; detail: string } | null>(null);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    detail: string;
+    available_models?: string[];
+    endpoint_label?: string;
+  } | null>(null);
   const [dailyGoal, setDailyGoal] = useState("3");
   const [prefLang, setPrefLang] = useState<"English" | "Hinglish">("English");
   const [prefPaper, setPrefPaper] = useState<"ruled" | "plain" | "grid">("ruled");
@@ -63,7 +77,7 @@ export default function SettingsPage() {
       setGeminiModel(
         sRes.gemini_model && sRes.gemini_model !== "gemini"
           ? sRes.gemini_model
-          : "gemini-2.5-flash"
+          : "gemini-3.5-flash-lite"
       );
       setGroqModel(sRes.groq_model || "llama-3.3-70b-versatile");
       setDailyGoal(String(sRes.daily_study_goal_hours));
@@ -116,12 +130,26 @@ export default function SettingsPage() {
     try {
       const apiKey = aiProvider === "gemini" ? customGeminiKey.trim() : customGroqKey.trim();
       const model = aiProvider === "gemini" ? geminiModel : groqModel;
-      const res = await api.post<{ ok: boolean; detail: string }>("/api/settings/test-key", {
+      const res = await api.post<{
+        ok: boolean;
+        detail: string;
+        available_models?: string[];
+        endpoint_label?: string;
+      }>("/api/settings/test-key", {
         provider: aiProvider,
         api_key: apiKey || undefined,
         model,
       });
-      setTestResult({ ok: res.ok, detail: res.detail });
+      if (Array.isArray(res.available_models) && res.available_models.length > 0) {
+        if (aiProvider === "gemini") {
+          setAvailableGeminiModels(res.available_models);
+          setKeyEndpointLabel(res.endpoint_label || "Gemini");
+        } else {
+          setAvailableGroqModels(res.available_models);
+          setKeyEndpointLabel(res.endpoint_label || "Groq");
+        }
+      }
+      setTestResult(res);
       toast(res.detail, res.ok ? "success" : "error");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Key verification failed";
@@ -153,6 +181,9 @@ export default function SettingsPage() {
         providerKey === "gemini" ? { clear_gemini_key: true } : { clear_groq_key: true };
       const updated = await api.put<UserSettingsData>("/api/settings", payload);
       setSettings(updated);
+      if (providerKey === "gemini") setAvailableGeminiModels(null);
+      if (providerKey === "groq") setAvailableGroqModels(null);
+      setTestResult(null);
       toast(`Cleared custom ${providerKey.toUpperCase()} key.`, "info");
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to clear key", "error");
@@ -212,30 +243,80 @@ export default function SettingsPage() {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-medium">Gemini Model</label>
-              <Select value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
-                {!GEMINI_MODEL_OPTIONS.includes(geminiModel) && geminiModel && (
-                  <option value={geminiModel}>{geminiModel}</option>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="text-xs font-medium">Gemini Model</label>
+                {availableGeminiModels && availableGeminiModels.length > 0 && (
+                  <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                    {availableGeminiModels.length} verified ({keyEndpointLabel || "Gemini"})
+                  </span>
                 )}
-                {GEMINI_MODEL_OPTIONS.map((mdl) => (
-                  <option key={mdl} value={mdl}>
-                    {mdl}
-                  </option>
-                ))}
-              </Select>
+              </div>
+              {(() => {
+                const choices =
+                  availableGeminiModels && availableGeminiModels.length > 0
+                    ? availableGeminiModels
+                    : GEMINI_MODEL_OPTIONS;
+                const selectedUnavailable =
+                  Boolean(availableGeminiModels?.length) && !choices.includes(geminiModel);
+                return (
+                  <Select
+                    value={geminiModel}
+                    onChange={(e) => {
+                      setGeminiModel(e.target.value);
+                      if (testResult && !testResult.ok) setTestResult(null);
+                    }}
+                  >
+                    {!choices.includes(geminiModel) && geminiModel && (
+                      <option value={geminiModel}>
+                        {selectedUnavailable ? `${geminiModel} (Unavailable — pick another below)` : geminiModel}
+                      </option>
+                    )}
+                    {choices.map((mdl) => (
+                      <option key={mdl} value={mdl}>
+                        {mdl}
+                      </option>
+                    ))}
+                  </Select>
+                );
+              })()}
             </div>
             <div>
-              <label className="mb-1 block text-xs font-medium">Groq Model</label>
-              <Select value={groqModel} onChange={(e) => setGroqModel(e.target.value)}>
-                {!GROQ_MODEL_OPTIONS.includes(groqModel) && groqModel && (
-                  <option value={groqModel}>{groqModel}</option>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="text-xs font-medium">Groq Model</label>
+                {availableGroqModels && availableGroqModels.length > 0 && (
+                  <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                    {availableGroqModels.length} verified (Groq)
+                  </span>
                 )}
-                {GROQ_MODEL_OPTIONS.map((mdl) => (
-                  <option key={mdl} value={mdl}>
-                    {mdl}
-                  </option>
-                ))}
-              </Select>
+              </div>
+              {(() => {
+                const choices =
+                  availableGroqModels && availableGroqModels.length > 0
+                    ? availableGroqModels
+                    : GROQ_MODEL_OPTIONS;
+                const selectedUnavailable =
+                  Boolean(availableGroqModels?.length) && !choices.includes(groqModel);
+                return (
+                  <Select
+                    value={groqModel}
+                    onChange={(e) => {
+                      setGroqModel(e.target.value);
+                      if (testResult && !testResult.ok) setTestResult(null);
+                    }}
+                  >
+                    {!choices.includes(groqModel) && groqModel && (
+                      <option value={groqModel}>
+                        {selectedUnavailable ? `${groqModel} (Unavailable — pick another below)` : groqModel}
+                      </option>
+                    )}
+                    {choices.map((mdl) => (
+                      <option key={mdl} value={mdl}>
+                        {mdl}
+                      </option>
+                    ))}
+                  </Select>
+                );
+              })()}
             </div>
           </div>
 
@@ -259,7 +340,11 @@ export default function SettingsPage() {
                 type="password"
                 placeholder={settings?.has_gemini_key ? "••••••••••••" : "Paste AIza... or AQ.... Gemini key"}
                 value={customGeminiKey}
-                onChange={(e) => setCustomGeminiKey(e.target.value)}
+                onChange={(e) => {
+                  setCustomGeminiKey(e.target.value);
+                  setAvailableGeminiModels(null);
+                  setTestResult(null);
+                }}
               />
               <p className="mt-1 text-[11px] text-muted-foreground">
                 Supports both Google AI Studio (AIza...) and Vertex AI Express (AQ....) keys.
@@ -284,7 +369,11 @@ export default function SettingsPage() {
                 type="password"
                 placeholder={settings?.has_groq_key ? "••••••••••••" : "Paste gsk_... Groq key"}
                 value={customGroqKey}
-                onChange={(e) => setCustomGroqKey(e.target.value)}
+                onChange={(e) => {
+                  setCustomGroqKey(e.target.value);
+                  setAvailableGroqModels(null);
+                  setTestResult(null);
+                }}
               />
               <p className="mt-1 text-[11px] text-muted-foreground">
                 Great for fast notes, summaries &amp; chat (add Gemini for direct YouTube video extraction).
@@ -341,7 +430,7 @@ export default function SettingsPage() {
             </div>
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={handleTestKey} disabled={testingKey}>
-                {testingKey ? "Testing Key..." : "Test Key"}
+                {testingKey ? "Checking Key & Models..." : "Test Key & Models"}
               </Button>
               <Button type="submit">
                 <Save className="h-4 w-4" /> Save Settings

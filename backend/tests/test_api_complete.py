@@ -780,7 +780,7 @@ def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client:
     from app.services.ai_provider import AIProviderService
     from app.services.youtube_service import YouTubeTranscriptError
 
-    # 1. Verify AQ. key dual-endpoint routing (AI Studio first -> Vertex Express fallback) + AIza single endpoint
+    # 1. Verify AQ. key dual-endpoint routing + gemini-3.5-flash-lite default + AIza single endpoint
     aq_us = SimpleNamespace(
         ai_provider="gemini",
         gemini_model="gemini",
@@ -789,20 +789,23 @@ def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client:
         custom_groq_key="",
     )
     ai = AIProviderService(aq_us)
-    assert ai.gemini_model == "gemini-2.5-flash"
+    assert ai.gemini_model == "gemini-3.5-flash-lite"
     assert ai.is_vertex_key is True
     assert ai.gemini_endpoints("generateContent") == [
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-        "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-3.5-flash-lite:generateContent",
     ]
-    aiza_ai = AIProviderService(SimpleNamespace(ai_provider="gemini", gemini_model="gemini-2.5-flash", groq_model="llama-3.3-70b-versatile", custom_gemini_key="AIzaSyMockStudioKey", custom_groq_key=""))
+    aiza_ai = AIProviderService(SimpleNamespace(ai_provider="gemini", gemini_model="gemini-3.5-flash-lite", groq_model="llama-3.3-70b-versatile", custom_gemini_key="AIzaSyMockStudioKey", custom_groq_key=""))
     assert aiza_ai.gemini_endpoints("generateContent") == [
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
     ]
-    gen_cfg = ai.gemini_generation_config(temperature=0.2, json_mode=True, disable_thinking=True)
+    legacy_25_ai = AIProviderService(SimpleNamespace(ai_provider="gemini", gemini_model="gemini-2.5-flash", groq_model="llama-3.3-70b-versatile", custom_gemini_key="AIzaSyMockStudioKey", custom_groq_key=""))
+    gen_cfg = legacy_25_ai.gemini_generation_config(temperature=0.2, json_mode=True, disable_thinking=True)
     assert gen_cfg["thinkingConfig"] == {"thinkingBudget": 0}
+    gen_cfg_35 = ai.gemini_generation_config(temperature=0.2, json_mode=True, disable_thinking=True)
+    assert "thinkingConfig" not in gen_cfg_35
 
-    # 1b. AQ. Google AI Studio key succeeds on first endpoint without touching aiplatform
+    # 1b. AQ. Google AI Studio key discovers live models on Studio endpoint without touching aiplatform
     studio_calls = []
 
     class _StudioOkClient:
@@ -815,19 +818,35 @@ def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client:
         def __exit__(self, *args):
             return False
 
+        def get(self, url, headers=None, params=None):
+            return httpx.Response(
+                200,
+                request=httpx.Request("GET", url),
+                json={
+                    "models": [
+                        {"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+                    ]
+                },
+            )
+
         def post(self, url, headers=None, json=None):
             studio_calls.append((url, headers))
-            return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+            if "gemini-3.5-flash" in url:
+                return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+            return httpx.Response(404, request=httpx.Request("POST", url), json={"error": {"message": "Not found"}})
 
     with patch("app.services.ai_provider.httpx.Client", _StudioOkClient):
         verify_res = ai.verify_credentials("gemini")
     assert verify_res["ok"] is True
     assert verify_res["key_type"] == "ai_studio"
-    assert len(studio_calls) == 1
-    assert "generativelanguage.googleapis.com" in studio_calls[0][0]
+    assert "gemini-3.5-flash-lite" in verify_res["available_models"]
+    assert "gemini-3.5-flash" in verify_res["available_models"]
+    assert all("generativelanguage.googleapis.com" in u for u, _ in studio_calls)
     assert studio_calls[0][1]["x-goog-api-key"] == "AQ.Ab8RN6MockAuthKey"
 
-    # 1c. AQ. Vertex AI Express key falls back to aiplatform on 403/404 from AI Studio
+    # 1c. AQ. Vertex AI Express key probes aiplatform and discovers usable Vertex models
     vertex_calls = []
 
     class _VertexFallbackClient:
@@ -840,21 +859,63 @@ def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client:
         def __exit__(self, *args):
             return False
 
+        def get(self, url, headers=None, params=None):
+            return httpx.Response(403, request=httpx.Request("GET", url), json={"error": {"message": "Not allowed"}})
+
         def post(self, url, headers=None, json=None):
             vertex_calls.append(url)
             if "generativelanguage.googleapis.com" in url:
                 return httpx.Response(403, request=httpx.Request("POST", url), json={"error": {"message": "API keys are not supported by this API"}})
-            return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+            if "gemini-3.5-flash-lite" in url or "gemini-3.8-flash" in url:
+                return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+            return httpx.Response(404, request=httpx.Request("POST", url), json={"error": {"message": "Not found"}})
 
     with patch("app.services.ai_provider.httpx.Client", _VertexFallbackClient):
         v_res = ai.verify_credentials("gemini")
     assert v_res["ok"] is True
     assert v_res["key_type"] == "vertex_express"
-    assert len(vertex_calls) == 2
-    assert "generativelanguage.googleapis.com" in vertex_calls[0]
+    assert "gemini-3.5-flash-lite" in v_res["available_models"]
+    assert "gemini-3.8-flash" in v_res["available_models"]
     assert "aiplatform.googleapis.com" in vertex_calls[1]
 
-    # 1d. If both AI Studio (401/403) and Vertex (403 Agent Platform disabled) reject an invalid AQ. key, preserve AI Studio's error
+    # 1d. Deprecated gemini-2.5-flash (404) still populates usable models so user can choose gemini-3.5-flash-lite
+    class _Deprecated25Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, headers=None, params=None):
+            return httpx.Response(
+                200,
+                request=httpx.Request("GET", url),
+                json={
+                    "models": [
+                        {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-3.5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                    ]
+                },
+            )
+
+        def post(self, url, headers=None, json=None):
+            if "gemini-2.5-flash" in url:
+                return httpx.Response(404, request=httpx.Request("POST", url), json={"error": {"message": "This model models/gemini-2.5-flash is no longer available to new users."}})
+            if "gemini-3.5-flash-lite" in url:
+                return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+            return httpx.Response(404, request=httpx.Request("POST", url), json={"error": {"message": "Not found"}})
+
+    with patch("app.services.ai_provider.httpx.Client", _Deprecated25Client):
+        dep_res = legacy_25_ai.verify_credentials("gemini")
+    assert dep_res["ok"] is False
+    assert "gemini-2.5-flash" in dep_res["detail"]
+    assert "gemini-3.5-flash-lite" in dep_res["available_models"]
+    assert "gemini-2.5-flash" not in dep_res["available_models"]
+
+    # 1e. If both AI Studio (401/403) and Vertex (403 Agent Platform disabled) reject an invalid AQ. key, preserve AI Studio's error
     class _BothRejectClient:
         def __init__(self, *args, **kwargs):
             pass
@@ -864,6 +925,9 @@ def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client:
 
         def __exit__(self, *args):
             return False
+
+        def get(self, url, headers=None, params=None):
+            return httpx.Response(401, request=httpx.Request("GET", url), json={"error": {"message": "API key not valid from AI Studio"}})
 
         def post(self, url, headers=None, json=None):
             if "generativelanguage.googleapis.com" in url:
@@ -875,8 +939,44 @@ def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client:
     assert err_res["ok"] is False
     assert "(401)" in err_res["detail"]
     assert "AI Studio" in err_res["detail"]
+    assert err_res["available_models"] == []
 
-    # 1e. embed_texts works for AQ. keys if batchEmbedContents succeeds, and returns None cleanly on 403
+    # 1f. Groq model discovery filters whisper/guard and verifies selected chat model
+    groq_ai = AIProviderService(SimpleNamespace(ai_provider="groq", gemini_model="gemini-3.5-flash-lite", groq_model="llama-3.3-70b-versatile", custom_gemini_key="", custom_groq_key="gsk_MockGroq"))
+
+    class _GroqModelsClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, headers=None, params=None):
+            return httpx.Response(
+                200,
+                request=httpx.Request("GET", url),
+                json={
+                    "data": [
+                        {"id": "llama-3.3-70b-versatile"},
+                        {"id": "llama-3.1-8b-instant"},
+                        {"id": "whisper-large-v3"},
+                    ]
+                },
+            )
+
+        def post(self, url, headers=None, json=None):
+            return httpx.Response(200, request=httpx.Request("POST", url), json={"choices": [{"message": {"content": "OK"}}]})
+
+    with patch("app.services.ai_provider.httpx.Client", _GroqModelsClient):
+        g_res = groq_ai.verify_credentials("groq")
+    assert g_res["ok"] is True
+    assert "llama-3.3-70b-versatile" in g_res["available_models"]
+    assert "whisper-large-v3" not in g_res["available_models"]
+
+    # 1g. embed_texts works for AQ. keys if batchEmbedContents succeeds, and returns None cleanly on 403
     class _EmbedFailClient:
         def __init__(self, *args, **kwargs):
             pass
@@ -903,17 +1003,17 @@ def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client:
     assert swapped_groq.status_code == 400
     assert "Gemini" in swapped_groq.json()["detail"]
 
-    # Saving only Groq auto-switches provider to groq & normalizes model "gemini" -> "gemini-2.5-flash"
+    # Saving only Groq auto-switches provider to groq & normalizes model "gemini" -> "gemini-3.5-flash-lite"
     norm = client.put(
         "/api/settings",
         headers=hdr,
         json={"clear_gemini_key": True, "custom_groq_key": "gsk_test_only_groq", "gemini_model": "gemini"},
     )
     assert norm.status_code == 200
-    assert norm.json()["gemini_model"] == "gemini-2.5-flash"
+    assert norm.json()["gemini_model"] == "gemini-3.5-flash-lite"
     assert norm.json()["ai_provider"] == "groq"
 
-    # 3. Test-key endpoint detects key mismatch cleanly and delegates valid checks
+    # 3. Test-key endpoint detects key mismatch cleanly and returns available_models list
     mismatch = client.post(
         "/api/settings/test-key",
         headers=hdr,
@@ -921,6 +1021,7 @@ def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client:
     )
     assert mismatch.status_code == 200
     assert mismatch.json()["ok"] is False
+    assert mismatch.json()["available_models"] == []
 
     # 4. Groq metadata fallback succeeds when captions fail and rich description exists
     rich_desc = (

@@ -61,7 +61,7 @@ class UserSetting(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Uuid(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
     ai_provider = Column(String(32), default="gemini", nullable=False)
-    gemini_model = Column(String(80), default="gemini-2.5-flash", nullable=False)
+    gemini_model = Column(String(80), default="gemini-3.5-flash-lite", nullable=False)
     groq_model = Column(String(80), default="llama-3.3-70b-versatile", nullable=False)
     custom_gemini_key = Column(Text, default="", nullable=False)
     custom_groq_key = Column(Text, default="", nullable=False)

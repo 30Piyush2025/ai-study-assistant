@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS public.user_settings (
     id BIGSERIAL PRIMARY KEY,
     user_id UUID NOT NULL UNIQUE REFERENCES public.users(id) ON DELETE CASCADE,
     ai_provider VARCHAR(32) NOT NULL DEFAULT 'gemini',
-    gemini_model VARCHAR(80) NOT NULL DEFAULT 'gemini-2.5-flash',
+    gemini_model VARCHAR(80) NOT NULL DEFAULT 'gemini-3.5-flash-lite',
     groq_model VARCHAR(80) NOT NULL DEFAULT 'llama-3.3-70b-versatile',
     custom_gemini_key TEXT NOT NULL DEFAULT '',
     custom_groq_key TEXT NOT NULL DEFAULT '',
