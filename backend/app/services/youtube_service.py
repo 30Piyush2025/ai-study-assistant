@@ -336,7 +336,6 @@ def _fetch_transcript_via_gemini(
     if not ai.gemini_key:
         raise YouTubeTranscriptError("GEMINI_API_KEY is not configured.")
 
-    url = ai.gemini_endpoint("generateContent")
     prompt = (
         "Extract a concise, accurate, timestamped study transcript and key explanations from this public YouTube lecture video "
         "covering spoken concepts, definitions, formulas, and examples.\n"
@@ -344,6 +343,7 @@ def _fetch_transcript_via_gemini(
         '{"segments": [{"timestamp": "MM:SS", "topic": "Short heading", "text": "Detailed segment notes/transcript"}]}\n'
         "Rules: 4-8 chronological segments covering the lecture faithfully; no invented content."
     )
+
     payload: Dict[str, Any] = {
         "contents": [
             {
@@ -363,8 +363,7 @@ def _fetch_transcript_via_gemini(
 
     try:
         timeout = max(90.0, float(settings.AI_REQUEST_TIMEOUT))
-        with httpx.Client(timeout=timeout) as client:
-            resp = client.post(url, headers={"x-goog-api-key": ai.gemini_key}, json=payload)
+        resp = ai._post_gemini("generateContent", payload, timeout=timeout)
         if resp.status_code == 429:
             raise YouTubeTranscriptError("Gemini API rate limit exceeded. Please retry shortly.")
         if resp.status_code >= 400:

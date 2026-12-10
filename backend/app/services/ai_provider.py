@@ -65,11 +65,35 @@ class AIProviderService:
     def is_vertex_key(self) -> bool:
         return is_vertex_express_key(self.gemini_key)
 
-    def gemini_endpoint(self, action: str, model: Optional[str] = None) -> str:
+    def gemini_endpoints(self, action: str, model: Optional[str] = None) -> List[str]:
+        """Return ordered Gemini REST endpoints; AQ. keys try Google AI Studio first then Vertex AI Express."""
         mdl = normalize_gemini_model(model, self.gemini_model)
+        ai_studio = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:{action}"
         if self.is_vertex_key:
-            return f"https://aiplatform.googleapis.com/v1/publishers/google/models/{mdl}:{action}"
-        return f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:{action}"
+            vertex = f"https://aiplatform.googleapis.com/v1/publishers/google/models/{mdl}:{action}"
+            return [ai_studio, vertex]
+        return [ai_studio]
+
+    def gemini_endpoint(self, action: str, model: Optional[str] = None) -> str:
+        return self.gemini_endpoints(action, model)[0]
+
+    def _post_gemini(self, action: str, payload: Dict[str, Any], timeout: Optional[float] = None) -> httpx.Response:
+        """POST to Gemini REST endpoint with automatic AI Studio -> Vertex Express fallback for AQ. keys."""
+        endpoints = self.gemini_endpoints(action)
+        req_timeout = timeout if timeout is not None else settings.AI_REQUEST_TIMEOUT
+        first_err_resp: Optional[httpx.Response] = None
+        with httpx.Client(timeout=req_timeout) as client:
+            for idx, url in enumerate(endpoints):
+                resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+                if resp.status_code == 200:
+                    return resp
+                if resp.status_code in (401, 403, 404) and idx < len(endpoints) - 1:
+                    first_err_resp = resp
+                    continue
+                if first_err_resp is not None and "aiplatform.googleapis.com" in url and resp.status_code == 403:
+                    return first_err_resp
+                return resp
+        return first_err_resp  # pragma: no cover
 
     def gemini_generation_config(
         self,
@@ -110,7 +134,6 @@ class AIProviderService:
         if not self.gemini_key:
             raise AIProviderError("GEMINI_API_KEY is not configured.")
 
-        url = self.gemini_endpoint("generateContent")
         payload: Dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": self.gemini_generation_config(temperature=temperature, json_mode=json_mode),
@@ -119,8 +142,7 @@ class AIProviderService:
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
 
         try:
-            with httpx.Client(timeout=settings.AI_REQUEST_TIMEOUT) as client:
-                resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+            resp = self._post_gemini("generateContent", payload)
             if resp.status_code == 429:
                 raise AIProviderError("Gemini API rate limit exceeded. Please retry shortly.")
             if resp.status_code >= 400:
@@ -224,7 +246,7 @@ class AIProviderService:
 
     def embed_texts(self, texts: List[str]) -> Optional[List[List[float]]]:
         """Generate dense vector embeddings via Gemini `batchEmbedContents` (batched in groups of 50)."""
-        if not self.gemini_key or not texts or self.is_vertex_key:
+        if not self.gemini_key or not texts:
             return None
         vectors: List[List[float]] = []
         batch_url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.embedding_model}:batchEmbedContents"
@@ -298,7 +320,6 @@ class AIProviderService:
                 logger.warning("Groq streaming failed: %s", exc)
 
         if self.gemini_key:
-            url = self.gemini_endpoint("streamGenerateContent")
             payload: Dict[str, Any] = {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                 "generationConfig": self.gemini_generation_config(temperature=0.2),
@@ -307,26 +328,30 @@ class AIProviderService:
                 payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
             try:
                 async with httpx.AsyncClient(timeout=settings.AI_REQUEST_TIMEOUT) as client:
-                    async with client.stream(
-                        "POST",
-                        url,
-                        headers={"x-goog-api-key": self.gemini_key},
-                        params={"alt": "sse"},
-                        json=payload,
-                    ) as resp:
-                        if resp.status_code == 200:
-                            async for line in resp.aiter_lines():
-                                if line.startswith("data: "):
-                                    try:
-                                        data = json.loads(line[6:].strip())
-                                        parts = data["candidates"][0]["content"]["parts"]
-                                        for part in parts:
-                                            t = part.get("text", "")
-                                            if t:
-                                                yield t
-                                    except Exception:
-                                        continue
-                            return
+                    for idx, url in enumerate(self.gemini_endpoints("streamGenerateContent")):
+                        async with client.stream(
+                            "POST",
+                            url,
+                            headers={"x-goog-api-key": self.gemini_key},
+                            params={"alt": "sse"},
+                            json=payload,
+                        ) as resp:
+                            if resp.status_code == 200:
+                                async for line in resp.aiter_lines():
+                                    if line.startswith("data: "):
+                                        try:
+                                            data = json.loads(line[6:].strip())
+                                            parts = data["candidates"][0]["content"]["parts"]
+                                            for part in parts:
+                                                t = part.get("text", "")
+                                                if t:
+                                                    yield t
+                                        except Exception:
+                                            continue
+                                return
+                            if resp.status_code in (401, 403, 404) and idx < 1:
+                                continue
+                            break
             except Exception as exc:
                 logger.warning("Gemini streaming failed: %s", exc)
 
@@ -352,7 +377,6 @@ class AIProviderService:
                 "error": "GEMINI_API_KEY is not configured; add your free Gemini API key in Settings for live Google Search.",
             }
 
-        url = self.gemini_endpoint("generateContent")
         payload: Dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "tools": [{"google_search": {}}],
@@ -362,8 +386,7 @@ class AIProviderService:
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
 
         try:
-            with httpx.Client(timeout=settings.AI_REQUEST_TIMEOUT) as client:
-                resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+            resp = self._post_gemini("generateContent", payload)
             if resp.status_code == 429:
                 raise AIProviderError("Gemini API rate limit exceeded. Please retry shortly.")
             if resp.status_code >= 400:
@@ -461,18 +484,18 @@ class AIProviderService:
         if not self.gemini_key:
             return {"ok": False, "provider": "gemini", "key_type": "none", "model": self.gemini_model, "detail": "No Gemini API key is configured."}
 
-        key_type = "vertex_express" if self.is_vertex_key else "ai_studio"
-        url = self.gemini_endpoint("generateContent")
+        key_type = "auth_key" if self.is_vertex_key else "ai_studio"
         payload = {
             "contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
             "generationConfig": self.gemini_generation_config(temperature=0.0, disable_thinking=True, max_output_tokens=8),
         }
         try:
-            with httpx.Client(timeout=15.0) as client:
-                resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+            resp = self._post_gemini("generateContent", payload, timeout=15.0)
             if resp.status_code == 200:
-                label = "Vertex AI Express" if self.is_vertex_key else "Google AI Studio"
-                return {"ok": True, "provider": "gemini", "key_type": key_type, "model": self.gemini_model, "detail": f"Gemini ({label}) API key verified."}
+                used_vertex = self.is_vertex_key and "aiplatform.googleapis.com" in str(resp.url)
+                label = "Vertex AI Express" if used_vertex else "Google AI Studio"
+                resolved_type = "vertex_express" if used_vertex else "ai_studio"
+                return {"ok": True, "provider": "gemini", "key_type": resolved_type, "model": self.gemini_model, "detail": f"Gemini ({label}) API key verified."}
             return {"ok": False, "provider": "gemini", "key_type": key_type, "model": self.gemini_model, "detail": f"Gemini returned ({resp.status_code}): {_extract_error_message(resp)}"}
         except Exception as exc:
             return {"ok": False, "provider": "gemini", "key_type": key_type, "model": self.gemini_model, "detail": f"Gemini check failed: {exc}"}

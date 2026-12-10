@@ -776,26 +776,122 @@ def test_13_exam_papers_search_import_and_isolation(client: TestClient, alice_he
 
 def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client: TestClient, alice_headers: dict):
     from types import SimpleNamespace
+    import httpx
     from app.services.ai_provider import AIProviderService
     from app.services.youtube_service import YouTubeTranscriptError
 
-    # 1. Verify AQ. Vertex AI Express key routing + thinkingConfig=0 + model normalization
-    vertex_us = SimpleNamespace(
+    # 1. Verify AQ. key dual-endpoint routing (AI Studio first -> Vertex Express fallback) + AIza single endpoint
+    aq_us = SimpleNamespace(
         ai_provider="gemini",
         gemini_model="gemini",
         groq_model="llama-3.3-70b-versatile",
-        custom_gemini_key="AQ.Ab8RN6MockVertexExpressKey",
+        custom_gemini_key="AQ.Ab8RN6MockAuthKey",
         custom_groq_key="",
     )
-    ai = AIProviderService(vertex_us)
+    ai = AIProviderService(aq_us)
     assert ai.gemini_model == "gemini-2.5-flash"
     assert ai.is_vertex_key is True
-    assert ai.gemini_endpoint("generateContent") == (
-        "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent"
-    )
+    assert ai.gemini_endpoints("generateContent") == [
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent",
+    ]
+    aiza_ai = AIProviderService(SimpleNamespace(ai_provider="gemini", gemini_model="gemini-2.5-flash", groq_model="llama-3.3-70b-versatile", custom_gemini_key="AIzaSyMockStudioKey", custom_groq_key=""))
+    assert aiza_ai.gemini_endpoints("generateContent") == [
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    ]
     gen_cfg = ai.gemini_generation_config(temperature=0.2, json_mode=True, disable_thinking=True)
     assert gen_cfg["thinkingConfig"] == {"thinkingBudget": 0}
-    assert ai.embed_texts(["sample"]) is None
+
+    # 1b. AQ. Google AI Studio key succeeds on first endpoint without touching aiplatform
+    studio_calls = []
+
+    class _StudioOkClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            studio_calls.append((url, headers))
+            return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+
+    with patch("app.services.ai_provider.httpx.Client", _StudioOkClient):
+        verify_res = ai.verify_credentials("gemini")
+    assert verify_res["ok"] is True
+    assert verify_res["key_type"] == "ai_studio"
+    assert len(studio_calls) == 1
+    assert "generativelanguage.googleapis.com" in studio_calls[0][0]
+    assert studio_calls[0][1]["x-goog-api-key"] == "AQ.Ab8RN6MockAuthKey"
+
+    # 1c. AQ. Vertex AI Express key falls back to aiplatform on 403/404 from AI Studio
+    vertex_calls = []
+
+    class _VertexFallbackClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            vertex_calls.append(url)
+            if "generativelanguage.googleapis.com" in url:
+                return httpx.Response(403, request=httpx.Request("POST", url), json={"error": {"message": "API keys are not supported by this API"}})
+            return httpx.Response(200, request=httpx.Request("POST", url), json={"candidates": [{"content": {"parts": [{"text": "OK"}]}}]})
+
+    with patch("app.services.ai_provider.httpx.Client", _VertexFallbackClient):
+        v_res = ai.verify_credentials("gemini")
+    assert v_res["ok"] is True
+    assert v_res["key_type"] == "vertex_express"
+    assert len(vertex_calls) == 2
+    assert "generativelanguage.googleapis.com" in vertex_calls[0]
+    assert "aiplatform.googleapis.com" in vertex_calls[1]
+
+    # 1d. If both AI Studio (401/403) and Vertex (403 Agent Platform disabled) reject an invalid AQ. key, preserve AI Studio's error
+    class _BothRejectClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            if "generativelanguage.googleapis.com" in url:
+                return httpx.Response(401, request=httpx.Request("POST", url), json={"error": {"message": "API key not valid from AI Studio"}})
+            return httpx.Response(403, request=httpx.Request("POST", url), json={"error": {"message": "Agent Platform API has not been used"}})
+
+    with patch("app.services.ai_provider.httpx.Client", _BothRejectClient):
+        err_res = ai.verify_credentials("gemini")
+    assert err_res["ok"] is False
+    assert "(401)" in err_res["detail"]
+    assert "AI Studio" in err_res["detail"]
+
+    # 1e. embed_texts works for AQ. keys if batchEmbedContents succeeds, and returns None cleanly on 403
+    class _EmbedFailClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, headers=None, json=None):
+            return httpx.Response(403, request=httpx.Request("POST", url), json={"error": {"message": "Forbidden"}})
+
+    with patch("app.services.ai_provider.httpx.Client", _EmbedFailClient):
+        assert ai.embed_texts(["sample"]) is None
 
     # 2. Settings validation rejects swapped keys and normalizes invalid Gemini model names
     hdr = _auth(alice_headers)
