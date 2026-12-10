@@ -204,10 +204,18 @@ export default function NotesStudioPage() {
     e.preventDefault();
     setGenerating(true);
     try {
-      const res = await api.post<{ note: GeneratedNoteSummary }>("/api/notes/generate", buildPayload());
+      const res = await api.post<{
+        note: GeneratedNoteSummary;
+        provider?: string;
+        provider_note?: string | null;
+      }>("/api/notes/generate", buildPayload());
       setActiveNote(res.note);
       setEditMode(false);
-      toast("Handwritten notebook notes & PDF generated!", "success");
+      if (res.provider === "local_fallback" && res.provider_note) {
+        toast(`Notes generated via local fallback (${res.provider_note})`, "info");
+      } else {
+        toast("Handwritten notebook notes & PDF generated!", "success");
+      }
       await loadAll();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to generate notes", "error");
@@ -220,12 +228,17 @@ export default function NotesStudioPage() {
     if (!activeNote) return;
     setGenerating(true);
     try {
-      const res = await api.post<{ note: GeneratedNoteSummary }>(
-        `/api/notes/${activeNote.id}/regenerate`,
-        buildPayload()
-      );
+      const res = await api.post<{
+        note: GeneratedNoteSummary;
+        provider?: string;
+        provider_note?: string | null;
+      }>(`/api/notes/${activeNote.id}/regenerate`, buildPayload());
       setActiveNote(res.note);
-      toast("Notes regenerated with updated settings!", "success");
+      if (res.provider === "local_fallback" && res.provider_note) {
+        toast(`Notes regenerated via local fallback (${res.provider_note})`, "info");
+      } else {
+        toast("Notes regenerated with updated settings!", "success");
+      }
       await loadAll();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Regeneration failed", "error");

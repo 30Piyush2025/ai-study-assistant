@@ -185,6 +185,52 @@ def test_03_youtube_transcript_and_invalid_url_error(client: TestClient, alice_h
         assert doc["source_type"] == "youtube"
         assert doc["page_count"] >= 2
 
+    # When cloud IP blocks youtube-transcript-api, fallback to Gemini video extraction if key configured
+    from app.services.youtube_service import YouTubeTranscriptError
+
+    client.put("/api/settings", headers=hdr, json={"custom_gemini_key": "AIzaSyMockGeminiKey123"})
+    gemini_segments = [
+        {
+            "page_number": 1,
+            "timestamp_str": "00:00",
+            "topic_label": "Gradient Descent Basics",
+            "text": "[00:00] Gradient Descent Basics: Minimizes loss iteratively using gradients.",
+        },
+        {
+            "page_number": 2,
+            "timestamp_str": "02:30",
+            "topic_label": "Backpropagation",
+            "text": "[02:30] Backpropagation: Computes parameter gradients via the chain rule.",
+        },
+    ]
+    try:
+        with patch(
+            "app.services.youtube_service._fetch_raw_transcript",
+            side_effect=YouTubeTranscriptError("YouTube blocked direct caption fetching from this cloud server IP."),
+        ), patch(
+            "app.services.youtube_service._fetch_transcript_via_gemini",
+            return_value=gemini_segments,
+        ), patch(
+            "app.services.youtube_service.fetch_oembed_metadata",
+            return_value={
+                "title": "Backprop Lecture",
+                "author": "CS Prof",
+                "thumbnail_url": "https://img.youtube.com/vi/Ilg3gGewQ5U/hqdefault.jpg",
+                "url": "https://www.youtube.com/watch?v=Ilg3gGewQ5U",
+            },
+        ):
+            fb = client.post(
+                "/api/documents/youtube",
+                headers=hdr,
+                json={"url": "https://www.youtube.com/watch?v=Ilg3gGewQ5U", "subject": "Deep Learning"},
+            )
+            assert fb.status_code == 200
+            fb_doc = fb.json()["document"]
+            assert fb_doc["metadata"]["extraction_method"] == "gemini_video"
+            assert fb_doc["page_count"] == 2
+    finally:
+        client.put("/api/settings", headers=hdr, json={"clear_gemini_key": True})
+
 
 def test_04_syllabus_timeline_and_reschedule_missed_topics(client: TestClient, alice_headers: dict):
     hdr = _auth(alice_headers)

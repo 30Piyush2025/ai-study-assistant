@@ -1,17 +1,26 @@
 """YouTube URL validation, metadata retrieval, transcript extraction, and topic segmentation."""
 
 import json
+import logging
 import re
 import urllib.parse
 import urllib.request
 from typing import Any, Dict, List, Optional
 
+import httpx
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import (
     NoTranscriptFound,
     TranscriptsDisabled,
     VideoUnavailable,
 )
+
+from app.config import get_settings
+from app.models import UserSetting
+from app.services.ai_provider import AIProviderService
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
 
 YOUTUBE_URL_PATTERNS = [
     r"(?:https?:\/\/)?(?:www\.|m\.)?youtube\.com\/watch\?(?:.*&)?v=([a-zA-Z0-9_-]{11})",
@@ -139,9 +148,118 @@ def _fetch_raw_transcript(video_id: str) -> List[Dict[str, Any]]:
     except VideoUnavailable as exc:
         raise YouTubeTranscriptError("The YouTube video is unavailable or private.") from exc
     except Exception as exc:
+        msg = str(exc)
+        if "blocking requests from your ip" in msg.lower() or "ipblocked" in msg.lower() or "requestblocked" in msg.lower():
+            raise YouTubeTranscriptError(
+                "YouTube blocked direct caption fetching from this cloud server IP."
+            ) from exc
         raise YouTubeTranscriptError(
-            f"Unable to retrieve YouTube transcript for video '{video_id}': {exc}"
+            f"Unable to retrieve YouTube transcript for video '{video_id}': {msg}"
         ) from exc
+
+
+def _fetch_transcript_via_gemini(
+    video_url: str,
+    user_settings: Optional[UserSetting] = None,
+) -> List[Dict[str, Any]]:
+    """Use Gemini multimodal video understanding directly on a public YouTube URL."""
+    ai = AIProviderService(user_settings)
+    if not ai.gemini_key:
+        raise YouTubeTranscriptError("GEMINI_API_KEY is not configured.")
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{ai.gemini_model}:generateContent"
+    prompt = (
+        "Watch and listen carefully to this public YouTube lecture video and extract a detailed, accurate, "
+        "timestamped study transcript and explanation covering all spoken concepts, definitions, formulas, and examples.\n"
+        "Return ONLY valid JSON with this exact schema:\n"
+        '{"segments": [{"timestamp": "MM:SS", "topic": "Short topic heading", "text": "Detailed content spoken/shown in this segment"}]}\n'
+        "Rules:\n"
+        "- Divide the video into chronological 1-4 minute segments (or major topic transitions).\n"
+        "- Stay strictly faithful to what is taught in the video; do not invent unrelated material."
+    )
+    payload: Dict[str, Any] = {
+        "contents": [
+            {
+                "parts": [
+                    {"file_data": {"file_uri": video_url}},
+                    {"text": prompt},
+                ]
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.2,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    try:
+        timeout = max(90.0, float(settings.AI_REQUEST_TIMEOUT))
+        with httpx.Client(timeout=timeout) as client:
+            resp = client.post(url, params={"key": ai.gemini_key}, json=payload)
+        if resp.status_code == 429:
+            raise YouTubeTranscriptError("Gemini API rate limit exceeded. Please retry shortly.")
+        if resp.status_code >= 400:
+            detail = resp.text[:250]
+            try:
+                err_json = resp.json()
+                detail = err_json.get("error", {}).get("message") or detail
+            except Exception:
+                pass
+            raise YouTubeTranscriptError(f"Gemini video extraction error ({resp.status_code}): {detail}")
+
+        data = resp.json()
+        candidates = data.get("candidates") or []
+        if not candidates:
+            raise YouTubeTranscriptError("Gemini returned no content for this YouTube video (ensure the video is public).")
+        parts = candidates[0].get("content", {}).get("parts", [])
+        raw_text = "".join(p.get("text", "") for p in parts).strip()
+        if not raw_text:
+            raise YouTubeTranscriptError("Gemini returned an empty transcript for this YouTube video.")
+
+        cleaned = raw_text
+        fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
+        if fence:
+            cleaned = fence.group(1).strip()
+
+        segments_out: List[Dict[str, Any]] = []
+        try:
+            parsed = json.loads(cleaned)
+            raw_segs = parsed.get("segments") if isinstance(parsed, dict) else parsed
+            if isinstance(raw_segs, list):
+                for idx, seg in enumerate(raw_segs, start=1):
+                    if not isinstance(seg, dict):
+                        continue
+                    seg_text = re.sub(r"\s+", " ", str(seg.get("text") or "")).strip()
+                    if not seg_text:
+                        continue
+                    ts = str(seg.get("timestamp") or format_timestamp((idx - 1) * 120)).strip()[:16]
+                    topic = str(seg.get("topic") or f"Segment @ {ts}").strip()[:120]
+                    segments_out.append({
+                        "page_number": len(segments_out) + 1,
+                        "timestamp_str": ts,
+                        "topic_label": topic,
+                        "text": f"[{ts}] {topic}: {seg_text}",
+                    })
+        except json.JSONDecodeError:
+            pass
+
+        if not segments_out and len(raw_text) >= 40:
+            segments_out.append({
+                "page_number": 1,
+                "timestamp_str": "00:00",
+                "topic_label": "Full Video Summary & Transcript",
+                "text": f"[00:00] {raw_text}",
+            })
+
+        if not segments_out:
+            raise YouTubeTranscriptError("Could not extract usable segments from Gemini response.")
+        return segments_out
+    except YouTubeTranscriptError:
+        raise
+    except httpx.TimeoutException as exc:
+        raise YouTubeTranscriptError("Gemini video analysis timed out. Try a shorter lecture or retry.") from exc
+    except httpx.HTTPError as exc:
+        raise YouTubeTranscriptError(f"Gemini video request failed: {exc}") from exc
 
 
 def segment_transcript_into_topics(segments: List[Dict[str, Any]], window_seconds: int = 180) -> List[Dict[str, Any]]:
@@ -184,7 +302,11 @@ def segment_transcript_into_topics(segments: List[Dict[str, Any]], window_second
     return grouped
 
 
-def process_youtube_url(url_or_id: str, custom_title: Optional[str] = None) -> Dict[str, Any]:
+def process_youtube_url(
+    url_or_id: str,
+    custom_title: Optional[str] = None,
+    user_settings: Optional[UserSetting] = None,
+) -> Dict[str, Any]:
     video_id = extract_video_id(url_or_id)
     if not video_id:
         raise YouTubeTranscriptError(
@@ -195,13 +317,29 @@ def process_youtube_url(url_or_id: str, custom_title: Optional[str] = None) -> D
     if custom_title and custom_title.strip():
         meta["title"] = custom_title.strip()
 
-    raw_segments = _fetch_raw_transcript(video_id)
-    if not raw_segments:
-        raise YouTubeTranscriptError("No transcript lines were found for this video.")
+    topic_segments: List[Dict[str, Any]] = []
+    extraction_method = "youtube_captions"
 
-    topic_segments = segment_transcript_into_topics(raw_segments)
-    if not topic_segments:
-        raise YouTubeTranscriptError("Retrieved transcript contained no readable text.")
+    try:
+        raw_segments = _fetch_raw_transcript(video_id)
+        if not raw_segments:
+            raise YouTubeTranscriptError("No transcript lines were found for this video.")
+        topic_segments = segment_transcript_into_topics(raw_segments)
+        if not topic_segments:
+            raise YouTubeTranscriptError("Retrieved transcript contained no readable text.")
+    except YouTubeTranscriptError as caption_err:
+        ai = AIProviderService(user_settings)
+        if not ai.gemini_key:
+            raise YouTubeTranscriptError(
+                f"{caption_err} Tip: Add your free Gemini API key in Settings to enable direct AI video extraction."
+            ) from caption_err
+
+        logger.info("YouTube caption fetch failed (%s); falling back to Gemini direct video extraction.", caption_err)
+        try:
+            topic_segments = _fetch_transcript_via_gemini(meta["url"], user_settings=user_settings)
+            extraction_method = "gemini_video"
+        except YouTubeTranscriptError as gemini_err:
+            raise YouTubeTranscriptError(f"{caption_err} Gemini video fallback failed: {gemini_err}") from gemini_err
 
     full_text = "\n\n".join(seg["text"] for seg in topic_segments)
     return {
@@ -214,4 +352,5 @@ def process_youtube_url(url_or_id: str, custom_title: Optional[str] = None) -> D
         "full_text": full_text,
         "page_count": len(topic_segments),
         "word_count": len(full_text.split()),
+        "extraction_method": extraction_method,
     }

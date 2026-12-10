@@ -242,7 +242,7 @@ def add_youtube_material(
 ):
     us = db.query(UserSetting).filter(UserSetting.user_id == current_user.id).first()
     try:
-        yt_data = process_youtube_url(payload.url, payload.title)
+        yt_data = process_youtube_url(payload.url, payload.title, user_settings=us)
     except YouTubeTranscriptError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -261,6 +261,7 @@ def add_youtube_material(
             "video_id": yt_data["video_id"],
             "author": yt_data["author"],
             "thumbnail_url": yt_data["thumbnail_url"],
+            "extraction_method": yt_data.get("extraction_method", "youtube_captions"),
             "segments": [
                 {"timestamp": s["timestamp_str"], "label": s["topic_label"]}
                 for s in yt_data["segments"]
