@@ -104,6 +104,10 @@ def _make_scanned_pdf_bytes() -> bytes:
 
 
 def test_01_health_and_strict_401_guard(client: TestClient):
+    root_resp = client.get("/")
+    assert root_resp.status_code == 200
+    assert root_resp.json()["status"] == "ok"
+
     resp = client.get("/api/health")
     assert resp.status_code == 200
     data = resp.json()

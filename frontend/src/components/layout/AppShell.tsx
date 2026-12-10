@@ -101,26 +101,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    api
-      .get<UserSettingsData>("/api/settings")
-      .then((res) => {
-        setProviderOnline(true);
-        const eff = res.provider_status?.effective_provider || res.ai_provider;
-        setProviderLabel(
-          eff === "local_fallback"
-            ? "Local Engine (Add API Key)"
-            : `${eff.toUpperCase()} · ${res.provider_status?.model || ""}`
-        );
-      })
-      .catch(() => {
-        setProviderOnline(false);
-        setProviderLabel("Offline / Backend Disconnected");
-      });
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const fetchProviderStatus = (allowRetry: boolean) => {
+      api
+        .get<UserSettingsData>("/api/settings")
+        .then((res) => {
+          if (cancelled) return;
+          setProviderOnline(true);
+          const eff = res.provider_status?.effective_provider || res.ai_provider;
+          setProviderLabel(
+            eff === "local_fallback"
+              ? "Local Engine (Add API Key)"
+              : `${eff.toUpperCase()} · ${res.provider_status?.model || ""}`
+          );
+        })
+        .catch(() => {
+          if (cancelled) return;
+          if (allowRetry) {
+            setProviderLabel("Waking Backend...");
+            retryTimer = setTimeout(() => fetchProviderStatus(false), 3500);
+          } else {
+            setProviderOnline(false);
+            setProviderLabel("Offline / Backend Disconnected");
+          }
+        });
+    };
+
+    fetchProviderStatus(true);
 
     api
       .get<User>("/api/auth/me")
-      .then(setUser)
+      .then((u) => {
+        if (!cancelled) setUser(u);
+      })
       .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [pathname, isPublic, router]);
 
   if (isPublic) {

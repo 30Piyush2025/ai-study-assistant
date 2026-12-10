@@ -3,6 +3,7 @@
 import logging
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
 
@@ -20,13 +21,25 @@ def _normalize_database_url(raw_url: str) -> str:
 
 
 DATABASE_URL = _normalize_database_url(settings.DATABASE_URL)
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+is_sqlite = DATABASE_URL.startswith("sqlite")
+is_supavisor_tx = ":6543/" in DATABASE_URL
 
-engine = create_engine(
-    DATABASE_URL,
-    connect_args=connect_args,
-    pool_pre_ping=True,
+connect_args = (
+    {"check_same_thread": False}
+    if is_sqlite
+    else {"prepare_threshold": None}
+    if "+psycopg" in DATABASE_URL and "+psycopg2" not in DATABASE_URL
+    else {}
 )
+
+engine_kwargs = {
+    "connect_args": connect_args,
+    "pool_pre_ping": True,
+}
+if is_supavisor_tx:
+    engine_kwargs["poolclass"] = NullPool
+
+engine = create_engine(DATABASE_URL, **engine_kwargs)
 
 if DATABASE_URL.startswith("sqlite"):
     @event.listens_for(engine, "connect")

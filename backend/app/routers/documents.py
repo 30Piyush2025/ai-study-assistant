@@ -313,8 +313,8 @@ def delete_document(
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found.")
     supabase_service.delete_object(doc.storage_key or "", doc.file_path or "")
-    index_file = Path(settings.VECTOR_INDEX_DIR) / f"doc_{doc.id}.json"
-    index_file.unlink(missing_ok=True)
+    for idx_name in (f"{doc.user_id}_doc_{doc.id}.json", f"doc_{doc.id}.json"):
+        (Path(settings.VECTOR_INDEX_DIR) / idx_name).unlink(missing_ok=True)
 
     db.delete(doc)
     db.commit()

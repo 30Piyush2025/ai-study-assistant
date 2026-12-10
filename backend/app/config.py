@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     MAX_UPLOAD_SIZE_MB: int = 25
     AI_REQUEST_TIMEOUT: float = 45.0
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+    CORS_ORIGIN_REGEX: str = ""
     LOG_LEVEL: str = "INFO"
 
     @property

@@ -1,0 +1,15 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.env.*
+!.env.example
+storage/*.db
+storage/*.db-*
+storage/uploads/*
+storage/generated_pdfs/*
+storage/vector_index/*
+storage/uuid_vault/
+tests/
