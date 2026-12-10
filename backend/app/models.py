@@ -52,6 +52,7 @@ class User(Base):
     quiz_attempts = relationship("QuizAttempt", back_populates="user", cascade="all, delete-orphan")
     flashcards = relationship("Flashcard", back_populates="user", cascade="all, delete-orphan")
     topic_progress = relationship("TopicProgress", back_populates="user", cascade="all, delete-orphan")
+    paper_searches = relationship("PaperSearch", back_populates="user", cascade="all, delete-orphan")
 
 
 class UserSetting(Base):
@@ -355,3 +356,24 @@ class TopicProgress(Base):
 
     user = relationship("User", back_populates="topic_progress")
     topic = relationship("Topic", back_populates="progress_records")
+
+
+class PaperSearch(Base):
+    __tablename__ = "paper_searches"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Uuid(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    query = Column(String(500), nullable=False)
+    education_level = Column(String(120), default="", nullable=False)
+    board_or_university = Column(String(160), default="", nullable=False)
+    subject = Column(String(160), default="", nullable=False)
+    years_requested = Column(Integer, default=4, nullable=False)
+    summary = Column(Text, default="", nullable=False)
+    papers = Column(JSON, default=list, nullable=False)
+    grounding_sources = Column(JSON, default=list, nullable=False)
+    web_search_queries = Column(JSON, default=list, nullable=False)
+    repeated_topics = Column(JSON, default=list, nullable=False)
+    provider = Column(String(40), default="gemini_google_search", nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+    user = relationship("User", back_populates="paper_searches")

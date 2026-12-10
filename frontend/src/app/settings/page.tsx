@@ -1,7 +1,19 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Save, KeyRound, UserCheck, LogOut, ShieldCheck } from "lucide-react";
+import { Save, KeyRound, UserCheck, LogOut, ShieldCheck, CheckCircle2, AlertCircle } from "lucide-react";
+
+const GEMINI_MODEL_OPTIONS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-pro",
+];
+
+const GROQ_MODEL_OPTIONS = [
+  "llama-3.3-70b-versatile",
+  "llama-3.1-8b-instant",
+  "mixtral-8x7b-32768",
+];
 import { api, setAuthToken } from "@/lib/api";
 import { User, UserSettingsData } from "@/lib/types";
 import {
@@ -26,6 +38,8 @@ export default function SettingsPage() {
   const [groqModel, setGroqModel] = useState("llama-3.3-70b-versatile");
   const [customGeminiKey, setCustomGeminiKey] = useState("");
   const [customGroqKey, setCustomGroqKey] = useState("");
+  const [testingKey, setTestingKey] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; detail: string } | null>(null);
   const [dailyGoal, setDailyGoal] = useState("3");
   const [prefLang, setPrefLang] = useState<"English" | "Hinglish">("English");
   const [prefPaper, setPrefPaper] = useState<"ruled" | "plain" | "grid">("ruled");
@@ -46,8 +60,12 @@ export default function SettingsPage() {
       setSettings(sRes);
       setUser(uRes);
       setAiProvider(sRes.ai_provider);
-      setGeminiModel(sRes.gemini_model);
-      setGroqModel(sRes.groq_model);
+      setGeminiModel(
+        sRes.gemini_model && sRes.gemini_model !== "gemini"
+          ? sRes.gemini_model
+          : "gemini-2.5-flash"
+      );
+      setGroqModel(sRes.groq_model || "llama-3.3-70b-versatile");
       setDailyGoal(String(sRes.daily_study_goal_hours));
       setPrefLang(sRes.preferred_note_language);
       setPrefPaper(sRes.preferred_paper_style);
@@ -80,11 +98,37 @@ export default function SettingsPage() {
 
       const updated = await api.put<UserSettingsData>("/api/settings", payload);
       setSettings(updated);
+      setAiProvider(updated.ai_provider);
+      setGeminiModel(updated.gemini_model);
+      setGroqModel(updated.groq_model);
       setCustomGeminiKey("");
       setCustomGroqKey("");
+      setTestResult(null);
       toast("AI Provider & study settings saved!", "success");
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to save settings", "error");
+    }
+  };
+
+  const handleTestKey = async () => {
+    setTestingKey(true);
+    setTestResult(null);
+    try {
+      const apiKey = aiProvider === "gemini" ? customGeminiKey.trim() : customGroqKey.trim();
+      const model = aiProvider === "gemini" ? geminiModel : groqModel;
+      const res = await api.post<{ ok: boolean; detail: string }>("/api/settings/test-key", {
+        provider: aiProvider,
+        api_key: apiKey || undefined,
+        model,
+      });
+      setTestResult({ ok: res.ok, detail: res.detail });
+      toast(res.detail, res.ok ? "success" : "error");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Key verification failed";
+      setTestResult({ ok: false, detail: msg });
+      toast(msg, "error");
+    } finally {
+      setTestingKey(false);
     }
   };
 
@@ -169,11 +213,29 @@ export default function SettingsPage() {
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-medium">Gemini Model</label>
-              <Input value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)} />
+              <Select value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
+                {!GEMINI_MODEL_OPTIONS.includes(geminiModel) && geminiModel && (
+                  <option value={geminiModel}>{geminiModel}</option>
+                )}
+                {GEMINI_MODEL_OPTIONS.map((mdl) => (
+                  <option key={mdl} value={mdl}>
+                    {mdl}
+                  </option>
+                ))}
+              </Select>
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium">Groq Model</label>
-              <Input value={groqModel} onChange={(e) => setGroqModel(e.target.value)} />
+              <Select value={groqModel} onChange={(e) => setGroqModel(e.target.value)}>
+                {!GROQ_MODEL_OPTIONS.includes(groqModel) && groqModel && (
+                  <option value={groqModel}>{groqModel}</option>
+                )}
+                {GROQ_MODEL_OPTIONS.map((mdl) => (
+                  <option key={mdl} value={mdl}>
+                    {mdl}
+                  </option>
+                ))}
+              </Select>
             </div>
           </div>
 
@@ -181,7 +243,7 @@ export default function SettingsPage() {
             <div>
               <div className="mb-1 flex items-center justify-between">
                 <label className="text-xs font-medium">
-                  Gemini API Key {settings?.has_gemini_key ? "(Configured)" : "(Optional)"}
+                  Gemini API Key {settings?.has_gemini_key ? "(Configured)" : "(Recommended for YouTube)"}
                 </label>
                 {settings?.has_gemini_key && (
                   <button
@@ -195,10 +257,13 @@ export default function SettingsPage() {
               </div>
               <Input
                 type="password"
-                placeholder={settings?.has_gemini_key ? "••••••••••••" : "Paste GEMINI_API_KEY"}
+                placeholder={settings?.has_gemini_key ? "••••••••••••" : "Paste AIza... or AQ.... Gemini key"}
                 value={customGeminiKey}
                 onChange={(e) => setCustomGeminiKey(e.target.value)}
               />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Supports both Google AI Studio (AIza...) and Vertex AI Express (AQ....) keys.
+              </p>
             </div>
             <div>
               <div className="mb-1 flex items-center justify-between">
@@ -217,10 +282,13 @@ export default function SettingsPage() {
               </div>
               <Input
                 type="password"
-                placeholder={settings?.has_groq_key ? "••••••••••••" : "Paste GROQ_API_KEY"}
+                placeholder={settings?.has_groq_key ? "••••••••••••" : "Paste gsk_... Groq key"}
                 value={customGroqKey}
                 onChange={(e) => setCustomGroqKey(e.target.value)}
               />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Great for fast notes, summaries &amp; chat (add Gemini for direct YouTube video extraction).
+              </p>
             </div>
           </div>
 
@@ -249,6 +317,19 @@ export default function SettingsPage() {
             </div>
           </div>
 
+          {testResult && (
+            <div
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs ${
+                testResult.ok
+                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+              }`}
+            >
+              {testResult.ok ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertCircle className="h-4 w-4 shrink-0" />}
+              <span>{testResult.detail}</span>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <div className="flex gap-2">
               <Button type="button" size="sm" variant="outline" onClick={() => handleThemeSelect("dark")}>
@@ -258,9 +339,14 @@ export default function SettingsPage() {
                 Light Theme
               </Button>
             </div>
-            <Button type="submit">
-              <Save className="h-4 w-4" /> Save Settings
-            </Button>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={handleTestKey} disabled={testingKey}>
+                {testingKey ? "Testing Key..." : "Test Key"}
+              </Button>
+              <Button type="submit">
+                <Save className="h-4 w-4" /> Save Settings
+              </Button>
+            </div>
           </div>
         </form>
       </Card>

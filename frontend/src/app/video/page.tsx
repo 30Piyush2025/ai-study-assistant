@@ -11,10 +11,12 @@ import {
   Trash2,
   X,
   PlayCircle,
+  KeyRound,
+  ClipboardPaste,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { UploadedDocument } from "@/lib/types";
-import { Card, Button, Input, Badge, EmptyState, useToast } from "@/components/ui/primitives";
+import { UploadedDocument, UserSettingsData } from "@/lib/types";
+import { Card, Button, Input, Textarea, Badge, EmptyState, useToast } from "@/components/ui/primitives";
 import { formatDate } from "@/lib/utils";
 
 export default function VideoLecturesPage() {
@@ -26,6 +28,11 @@ export default function VideoLecturesPage() {
   const [subject, setSubject] = useState("General");
   const [customTitle, setCustomTitle] = useState("");
   const [previewDoc, setPreviewDoc] = useState<UploadedDocument | null>(null);
+  const [hasGeminiKey, setHasGeminiKey] = useState<boolean | null>(null);
+  const [showPasteFallback, setShowPasteFallback] = useState(false);
+  const [pasteTitle, setPasteTitle] = useState("");
+  const [pasteText, setPasteText] = useState("");
+  const [savingPaste, setSavingPaste] = useState(false);
 
   const loadVideos = () => {
     setLoading(true);
@@ -40,6 +47,10 @@ export default function VideoLecturesPage() {
 
   useEffect(() => {
     loadVideos();
+    api
+      .get<UserSettingsData>("/api/settings")
+      .then((s) => setHasGeminiKey(Boolean(s.has_gemini_key)))
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -58,8 +69,33 @@ export default function VideoLecturesPage() {
       loadVideos();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not extract video transcript", "error");
+      setShowPasteFallback(true);
     } finally {
       setExtracting(false);
+    }
+  };
+
+  const handlePasteTranscript = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pasteText.trim().length < 20) {
+      toast("Please paste at least 20 characters of lecture transcript or notes.", "error");
+      return;
+    }
+    setSavingPaste(true);
+    try {
+      await api.post("/api/documents/text", {
+        title: pasteTitle.trim() || customTitle.trim() || "YouTube Lecture Transcript",
+        subject: subject || "General",
+        text: pasteText.trim(),
+      });
+      toast("Lecture transcript saved! Go to Notes or Materials to generate study notes.", "success");
+      setPasteTitle("");
+      setPasteText("");
+      setShowPasteFallback(false);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to save pasted transcript", "error");
+    } finally {
+      setSavingPaste(false);
     }
   };
 
@@ -130,9 +166,60 @@ export default function VideoLecturesPage() {
 
             <Button type="submit" className="w-full" disabled={extracting}>
               <Youtube className="h-4 w-4" />
-              {extracting ? "Fetching Timestamped Transcript..." : "Extract Video Transcript"}
+              {extracting ? "Extracting Timestamped Transcript..." : "Extract Video Transcript"}
             </Button>
           </form>
+
+          {hasGeminiKey === false && (
+            <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+              <div className="flex items-start gap-2">
+                <KeyRound className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-semibold">Add a free Gemini key for reliable extraction</p>
+                  <p className="mt-0.5 text-[11px] opacity-90">
+                    When YouTube blocks server captions, a Gemini key (AIza... or AQ....) extracts the video directly.{" "}
+                    <Link href="/settings" className="font-semibold underline">
+                      Configure in Settings
+                    </Link>
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="mt-4 border-t border-border/70 pt-3">
+            <button
+              type="button"
+              onClick={() => setShowPasteFallback((prev) => !prev)}
+              className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              <span className="flex items-center gap-1.5">
+                <ClipboardPaste className="h-3.5 w-3.5" />
+                {showPasteFallback ? "Hide Manual Transcript Paste" : "Video restricted? Paste transcript manually"}
+              </span>
+              <span>{showPasteFallback ? "−" : "+"}</span>
+            </button>
+
+            {showPasteFallback && (
+              <form onSubmit={handlePasteTranscript} className="mt-3 space-y-2.5">
+                <Input
+                  placeholder="Lecture Title (e.g., Neural Networks Ch 1)"
+                  value={pasteTitle}
+                  onChange={(e) => setPasteTitle(e.target.value)}
+                />
+                <Textarea
+                  rows={4}
+                  placeholder="Paste YouTube transcript or lecture notes here (min 20 characters)..."
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  required
+                />
+                <Button type="submit" variant="outline" size="sm" className="w-full" disabled={savingPaste}>
+                  {savingPaste ? "Saving..." : "Save Transcript to Study Material"}
+                </Button>
+              </form>
+            )}
+          </div>
         </Card>
 
         {/* Right: Processed Video Lectures */}
@@ -151,9 +238,18 @@ export default function VideoLecturesPage() {
                 <Card key={vid.id} className="p-4">
                   <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <h3 className="truncate text-sm font-semibold">{vid.title}</h3>
                         <Badge variant="danger">VIDEO</Badge>
+                        {typeof vid.metadata?.extraction_method === "string" && (
+                          <Badge variant="indigo">
+                            {vid.metadata.extraction_method === "gemini_video"
+                              ? "Gemini AI"
+                              : vid.metadata.extraction_method === "groq_metadata"
+                              ? "Groq Outline"
+                              : "Captions"}
+                          </Badge>
+                        )}
                       </div>
                       <div className="mt-1 text-xs text-muted-foreground">
                         {vid.subject} · {vid.page_count} segments · {vid.word_count} words · {formatDate(vid.created_at)}

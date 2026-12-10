@@ -15,6 +15,7 @@ from app.routers import (
     documents,
     flashcards,
     notes,
+    papers,
     progress,
     quiz,
     schedule,
@@ -72,6 +73,7 @@ for router in (
     summarizer.router,
     quiz.router,
     flashcards.router,
+    papers.router,
     progress.router,
     settings_router.router,
 ):

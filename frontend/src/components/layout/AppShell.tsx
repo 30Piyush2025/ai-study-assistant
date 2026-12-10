@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   CalendarClock,
   FolderOpen,
+  FileSearch,
   ScanText,
   Youtube,
   PenTool,
@@ -51,6 +52,7 @@ const NAV_GROUPS: Array<{
     items: [
       { href: "/scanner", label: "Scan Books & PDFs", icon: ScanText },
       { href: "/video", label: "YouTube Notes", icon: Youtube },
+      { href: "/papers", label: "Exam Papers & PYQs", icon: FileSearch },
       { href: "/materials", label: "My Study Material", icon: FolderOpen },
     ],
   },

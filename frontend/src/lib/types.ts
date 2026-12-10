@@ -326,3 +326,55 @@ export interface UserSettingsData {
     model: string;
   };
 }
+
+export interface PaperResultItem {
+  title: string;
+  year: string;
+  paper_type: string;
+  source_name: string;
+  url: string;
+  is_pdf_likely: boolean;
+  description: string;
+}
+
+export interface PaperGroundingSource {
+  title: string;
+  url: string;
+}
+
+export interface RepeatedTopicItem {
+  topic: string;
+  frequency: string;
+  weightage_hint: string;
+}
+
+export interface PaperSearchRecord {
+  id: number;
+  query: string;
+  education_level: string;
+  board_or_university: string;
+  subject: string;
+  years_requested: number;
+  summary: string;
+  papers: PaperResultItem[];
+  grounding_sources: PaperGroundingSource[];
+  web_search_queries: string[];
+  repeated_topics: RepeatedTopicItem[];
+  provider: string;
+  created_at: string;
+}
+
+export interface PaperImportResult {
+  imported: boolean;
+  is_pdf: boolean;
+  final_url: string;
+  discovered_pdfs: Array<{ title: string; url: string }>;
+  document: {
+    id: number;
+    title: string;
+    source_type: string;
+    subject: string;
+    page_count: number;
+    word_count: number;
+  } | null;
+}

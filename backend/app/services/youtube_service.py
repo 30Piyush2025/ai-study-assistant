@@ -1,11 +1,13 @@
 """YouTube URL validation, metadata retrieval, transcript extraction, and topic segmentation."""
 
+import html
 import json
 import logging
 import re
 import urllib.parse
 import urllib.request
-from typing import Any, Dict, List, Optional
+import xml.etree.ElementTree as ET
+from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 from youtube_transcript_api import YouTubeTranscriptApi
@@ -17,7 +19,7 @@ from youtube_transcript_api._errors import (
 
 from app.config import get_settings
 from app.models import UserSetting
-from app.services.ai_provider import AIProviderService
+from app.services.ai_provider import AIProviderError, AIProviderService
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -99,6 +101,18 @@ def _normalize_segments(raw_items: Any) -> List[Dict[str, Any]]:
     return out
 
 
+def _clean_youtube_error(msg: str) -> str:
+    lower = (msg or "").lower()
+    if any(tok in lower for tok in ("blocking requests from your ip", "ipblocked", "requestblocked", "403 client error", "too many requests", "429")):
+        return "YouTube blocked direct caption fetching from the cloud server IP."
+    if "no transcript" in lower or "transcriptsdisabled" in lower:
+        return "This YouTube video does not have captions/transcripts enabled."
+    if "unavailable" in lower or "private" in lower:
+        return "This YouTube video is unavailable or private."
+    first_line = (msg or "").strip().splitlines()[0][:200] if msg else "Caption fetch failed."
+    return first_line
+
+
 def _fetch_raw_transcript(video_id: str) -> List[Dict[str, Any]]:
     """Fetch transcript supporting v0.6/v1.x APIs with auto-generated & translated caption fallbacks."""
     preferred_langs = ["en", "en-US", "en-GB", "hi", "hi-IN"]
@@ -148,54 +162,209 @@ def _fetch_raw_transcript(video_id: str) -> List[Dict[str, Any]]:
     except VideoUnavailable as exc:
         raise YouTubeTranscriptError("The YouTube video is unavailable or private.") from exc
     except Exception as exc:
-        msg = str(exc)
-        if "blocking requests from your ip" in msg.lower() or "ipblocked" in msg.lower() or "requestblocked" in msg.lower():
-            raise YouTubeTranscriptError(
-                "YouTube blocked direct caption fetching from this cloud server IP."
-            ) from exc
-        raise YouTubeTranscriptError(
-            f"Unable to retrieve YouTube transcript for video '{video_id}': {msg}"
-        ) from exc
+        raise YouTubeTranscriptError(_clean_youtube_error(str(exc))) from exc
+
+
+def _extract_balanced_json_array(text: str, marker: str) -> Optional[List[Any]]:
+    idx = text.find(marker)
+    if idx == -1:
+        return None
+    start = text.find("[", idx + len(marker))
+    if start == -1:
+        return None
+    depth = 0
+    in_str = False
+    esc = False
+    for pos in range(start, min(len(text), start + 60000)):
+        ch = text[pos]
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                try:
+                    parsed = json.loads(text[start : pos + 1])
+                    return parsed if isinstance(parsed, list) else None
+                except json.JSONDecodeError:
+                    return None
+    return None
+
+
+def _parse_timedtext_payload(raw: str) -> List[Dict[str, Any]]:
+    body = (raw or "").strip()
+    if not body:
+        return []
+    if body.startswith("{"):
+        try:
+            data = json.loads(body)
+            segs: List[Dict[str, Any]] = []
+            for ev in data.get("events") or []:
+                parts = [s.get("utf8", "") for s in (ev.get("segs") or []) if isinstance(s, dict)]
+                txt = html.unescape("".join(parts)).replace("\n", " ").strip()
+                if txt:
+                    segs.append({
+                        "text": txt,
+                        "start": float(ev.get("tStartMs", 0)) / 1000.0,
+                        "duration": float(ev.get("dDurationMs", 0)) / 1000.0,
+                    })
+            return segs
+        except Exception:
+            return []
+    try:
+        root = ET.fromstring(body)
+        segs = []
+        for elem in root.findall(".//text"):
+            txt = html.unescape("".join(elem.itertext())).replace("\n", " ").strip()
+            if txt:
+                segs.append({
+                    "text": txt,
+                    "start": float(elem.attrib.get("start", 0.0)),
+                    "duration": float(elem.attrib.get("dur", 0.0)),
+                })
+        return segs
+    except Exception:
+        return []
+
+
+def _fetch_watch_page_captions_and_meta(video_id: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Fetch watch page HTML (short timeout) to extract captionTracks and video description metadata."""
+    extra: Dict[str, Any] = {"description": ""}
+    watch_url = f"https://www.youtube.com/watch?v={video_id}&hl=en"
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    try:
+        with httpx.Client(timeout=6.0, follow_redirects=True, headers=headers) as client:
+            resp = client.get(watch_url)
+            if resp.status_code != 200:
+                return [], extra
+            page_html = resp.text
+
+            desc_match = re.search(r'"shortDescription":"((?:\\.|[^"\\])*)"', page_html)
+            if desc_match:
+                try:
+                    extra["description"] = json.loads(f'"{desc_match.group(1)}"')[:4500]
+                except Exception:
+                    pass
+            if not extra["description"]:
+                meta_desc = re.search(r'<meta\s+name="description"\s+content="([^"]*)"', page_html, re.IGNORECASE)
+                if meta_desc:
+                    extra["description"] = html.unescape(meta_desc.group(1)).strip()
+
+            tracks = _extract_balanced_json_array(page_html, '"captionTracks":')
+            if not tracks:
+                return [], extra
+
+            preferred = ("en", "en-US", "en-GB", "hi", "hi-IN")
+            ordered = sorted(
+                [t for t in tracks if isinstance(t, dict) and t.get("baseUrl")],
+                key=lambda t: (0 if t.get("languageCode") in preferred else 1, 0 if t.get("kind") != "asr" else 1),
+            )
+            for track in ordered[:2]:
+                base_url = str(track["baseUrl"]).replace("\\u0026", "&")
+                try:
+                    cap_resp = client.get(f"{base_url}&fmt=json3" if "fmt=" not in base_url else base_url)
+                    if cap_resp.status_code == 200:
+                        segs = _parse_timedtext_payload(cap_resp.text)
+                        if segs:
+                            return segs, extra
+                except Exception:
+                    continue
+    except Exception as exc:
+        logger.debug("Watch page caption/meta fetch skipped: %s", exc)
+    return [], extra
+
+
+def _parse_ai_segments_json(raw_text: str) -> List[Dict[str, Any]]:
+    cleaned = (raw_text or "").strip()
+    fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
+    if fence:
+        cleaned = fence.group(1).strip()
+
+    segments_out: List[Dict[str, Any]] = []
+    try:
+        parsed = json.loads(cleaned)
+        raw_segs = parsed.get("segments") if isinstance(parsed, dict) else parsed
+        if isinstance(raw_segs, list):
+            for idx, seg in enumerate(raw_segs, start=1):
+                if not isinstance(seg, dict):
+                    continue
+                seg_text = re.sub(r"\s+", " ", str(seg.get("text") or "")).strip()
+                if not seg_text:
+                    continue
+                ts = str(seg.get("timestamp") or format_timestamp((idx - 1) * 120)).strip()[:16]
+                topic = str(seg.get("topic") or f"Segment @ {ts}").strip()[:120]
+                segments_out.append({
+                    "page_number": len(segments_out) + 1,
+                    "timestamp_str": ts,
+                    "topic_label": topic,
+                    "text": f"[{ts}] {topic}: {seg_text}",
+                })
+    except json.JSONDecodeError:
+        pass
+
+    if not segments_out and len(raw_text) >= 40:
+        segments_out.append({
+            "page_number": 1,
+            "timestamp_str": "00:00",
+            "topic_label": "Full Video Summary & Transcript",
+            "text": f"[00:00] {raw_text}",
+        })
+    return segments_out
 
 
 def _fetch_transcript_via_gemini(
     video_url: str,
     user_settings: Optional[UserSetting] = None,
 ) -> List[Dict[str, Any]]:
-    """Use Gemini multimodal video understanding directly on a public YouTube URL."""
+    """Use Gemini multimodal video understanding (AI Studio AIza... & Vertex Express AQ....) on a public YouTube URL."""
     ai = AIProviderService(user_settings)
     if not ai.gemini_key:
         raise YouTubeTranscriptError("GEMINI_API_KEY is not configured.")
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{ai.gemini_model}:generateContent"
+    url = ai.gemini_endpoint("generateContent")
     prompt = (
-        "Watch and listen carefully to this public YouTube lecture video and extract a detailed, accurate, "
-        "timestamped study transcript and explanation covering all spoken concepts, definitions, formulas, and examples.\n"
-        "Return ONLY valid JSON with this exact schema:\n"
-        '{"segments": [{"timestamp": "MM:SS", "topic": "Short topic heading", "text": "Detailed content spoken/shown in this segment"}]}\n'
-        "Rules:\n"
-        "- Divide the video into chronological 1-4 minute segments (or major topic transitions).\n"
-        "- Stay strictly faithful to what is taught in the video; do not invent unrelated material."
+        "Extract a concise, accurate, timestamped study transcript and key explanations from this public YouTube lecture video "
+        "covering spoken concepts, definitions, formulas, and examples.\n"
+        "Return ONLY valid JSON:\n"
+        '{"segments": [{"timestamp": "MM:SS", "topic": "Short heading", "text": "Detailed segment notes/transcript"}]}\n'
+        "Rules: 4-8 chronological segments covering the lecture faithfully; no invented content."
     )
     payload: Dict[str, Any] = {
         "contents": [
             {
+                "role": "user",
                 "parts": [
-                    {"file_data": {"file_uri": video_url}},
+                    {"file_data": {"mime_type": "video/mp4", "file_uri": video_url}},
                     {"text": prompt},
-                ]
+                ],
             }
         ],
-        "generationConfig": {
-            "temperature": 0.2,
-            "responseMimeType": "application/json",
-        },
+        "generationConfig": ai.gemini_generation_config(
+            temperature=0.2,
+            json_mode=True,
+            disable_thinking=True,
+        ),
     }
 
     try:
         timeout = max(90.0, float(settings.AI_REQUEST_TIMEOUT))
         with httpx.Client(timeout=timeout) as client:
-            resp = client.post(url, params={"key": ai.gemini_key}, json=payload)
+            resp = client.post(url, headers={"x-goog-api-key": ai.gemini_key}, json=payload)
         if resp.status_code == 429:
             raise YouTubeTranscriptError("Gemini API rate limit exceeded. Please retry shortly.")
         if resp.status_code >= 400:
@@ -216,41 +385,7 @@ def _fetch_transcript_via_gemini(
         if not raw_text:
             raise YouTubeTranscriptError("Gemini returned an empty transcript for this YouTube video.")
 
-        cleaned = raw_text
-        fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned)
-        if fence:
-            cleaned = fence.group(1).strip()
-
-        segments_out: List[Dict[str, Any]] = []
-        try:
-            parsed = json.loads(cleaned)
-            raw_segs = parsed.get("segments") if isinstance(parsed, dict) else parsed
-            if isinstance(raw_segs, list):
-                for idx, seg in enumerate(raw_segs, start=1):
-                    if not isinstance(seg, dict):
-                        continue
-                    seg_text = re.sub(r"\s+", " ", str(seg.get("text") or "")).strip()
-                    if not seg_text:
-                        continue
-                    ts = str(seg.get("timestamp") or format_timestamp((idx - 1) * 120)).strip()[:16]
-                    topic = str(seg.get("topic") or f"Segment @ {ts}").strip()[:120]
-                    segments_out.append({
-                        "page_number": len(segments_out) + 1,
-                        "timestamp_str": ts,
-                        "topic_label": topic,
-                        "text": f"[{ts}] {topic}: {seg_text}",
-                    })
-        except json.JSONDecodeError:
-            pass
-
-        if not segments_out and len(raw_text) >= 40:
-            segments_out.append({
-                "page_number": 1,
-                "timestamp_str": "00:00",
-                "topic_label": "Full Video Summary & Transcript",
-                "text": f"[00:00] {raw_text}",
-            })
-
+        segments_out = _parse_ai_segments_json(raw_text)
         if not segments_out:
             raise YouTubeTranscriptError("Could not extract usable segments from Gemini response.")
         return segments_out
@@ -260,6 +395,45 @@ def _fetch_transcript_via_gemini(
         raise YouTubeTranscriptError("Gemini video analysis timed out. Try a shorter lecture or retry.") from exc
     except httpx.HTTPError as exc:
         raise YouTubeTranscriptError(f"Gemini video request failed: {exc}") from exc
+
+
+def _fetch_transcript_via_groq_metadata(
+    meta: Dict[str, Any],
+    extra_meta: Dict[str, Any],
+    user_settings: Optional[UserSetting] = None,
+) -> List[Dict[str, Any]]:
+    """Fallback for Groq-only users when captions are blocked and rich description/chapters exist."""
+    ai = AIProviderService(user_settings)
+    if not ai.groq_key:
+        raise YouTubeTranscriptError("GROQ_API_KEY is not configured.")
+
+    description = re.sub(r"\s+", " ", (extra_meta.get("description") or "")).strip()
+    if len(description) < 120:
+        raise YouTubeTranscriptError(
+            "YouTube blocked direct captions and this video lacks detailed description/chapters for Groq-only extraction. "
+            "Add a free Gemini key in Settings or paste the transcript manually."
+        )
+
+    prompt = (
+        f"Lecture Title: {meta.get('title', '')}\n"
+        f"Channel: {meta.get('author', '')}\n"
+        f"Video Description & Chapters:\n{description[:3800]}\n\n"
+        "Organize the topics and timestamps explicitly present above into structured study segments. "
+        'Return ONLY valid JSON: {"segments": [{"timestamp": "MM:SS", "topic": "Heading", "text": "Study notes grounded in the description/chapters"}]}'
+    )
+    try:
+        raw = ai._call_groq(
+            prompt,
+            system_instruction="You organize lecture chapter metadata into clean JSON study segments without fabricating facts.",
+            json_mode=True,
+            temperature=0.2,
+        )
+        segments_out = _parse_ai_segments_json(raw)
+        if not segments_out:
+            raise YouTubeTranscriptError("Could not build lecture outline from video metadata via Groq.")
+        return segments_out
+    except AIProviderError as exc:
+        raise YouTubeTranscriptError(str(exc)) from exc
 
 
 def segment_transcript_into_topics(segments: List[Dict[str, Any]], window_seconds: int = 180) -> List[Dict[str, Any]]:
@@ -328,18 +502,39 @@ def process_youtube_url(
         if not topic_segments:
             raise YouTubeTranscriptError("Retrieved transcript contained no readable text.")
     except YouTubeTranscriptError as caption_err:
-        ai = AIProviderService(user_settings)
-        if not ai.gemini_key:
-            raise YouTubeTranscriptError(
-                f"{caption_err} Tip: Add your free Gemini API key in Settings to enable direct AI video extraction."
-            ) from caption_err
+        watch_segs, extra_meta = _fetch_watch_page_captions_and_meta(video_id)
+        if watch_segs:
+            topic_segments = segment_transcript_into_topics(watch_segs)
+            if topic_segments:
+                extraction_method = "watch_captions"
 
-        logger.info("YouTube caption fetch failed (%s); falling back to Gemini direct video extraction.", caption_err)
-        try:
-            topic_segments = _fetch_transcript_via_gemini(meta["url"], user_settings=user_settings)
-            extraction_method = "gemini_video"
-        except YouTubeTranscriptError as gemini_err:
-            raise YouTubeTranscriptError(f"{caption_err} Gemini video fallback failed: {gemini_err}") from gemini_err
+        if not topic_segments:
+            ai = AIProviderService(user_settings)
+            if ai.gemini_key:
+                logger.info("YouTube caption fetch failed (%s); falling back to Gemini direct video extraction.", caption_err)
+                try:
+                    topic_segments = _fetch_transcript_via_gemini(meta["url"], user_settings=user_settings)
+                    extraction_method = "gemini_video"
+                except YouTubeTranscriptError as gemini_err:
+                    if ai.groq_key:
+                        try:
+                            topic_segments = _fetch_transcript_via_groq_metadata(meta, extra_meta, user_settings=user_settings)
+                            extraction_method = "groq_metadata"
+                        except YouTubeTranscriptError:
+                            raise YouTubeTranscriptError(f"{caption_err} {gemini_err}") from gemini_err
+                    else:
+                        raise YouTubeTranscriptError(f"{caption_err} {gemini_err}") from gemini_err
+            elif ai.groq_key:
+                logger.info("YouTube caption fetch failed (%s); trying Groq metadata outline fallback.", caption_err)
+                try:
+                    topic_segments = _fetch_transcript_via_groq_metadata(meta, extra_meta, user_settings=user_settings)
+                    extraction_method = "groq_metadata"
+                except YouTubeTranscriptError as groq_err:
+                    raise YouTubeTranscriptError(f"{caption_err} {groq_err}") from groq_err
+            else:
+                raise YouTubeTranscriptError(
+                    f"{caption_err} Add a free Gemini API key (AIza... or AQ....) in Settings to enable direct AI video extraction, or paste the transcript manually."
+                ) from caption_err
 
     full_text = "\n\n".join(seg["text"] for seg in topic_segments)
     return {

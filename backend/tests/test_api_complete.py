@@ -674,3 +674,191 @@ def test_12_note_styles_custom_instructions_and_regenerate_pdf(client: TestClien
     assert regen_doc.json()["note"]["document_id"] == other_doc["id"]
     assert regen_doc.json()["note"]["note_style"] == "step_by_step"
 
+
+def test_13_exam_papers_search_import_and_isolation(client: TestClient, alice_headers: dict):
+    hdr = _auth(alice_headers)
+    mock_search = {
+        "text": (
+            '{"summary": "Found official CBSE Class 10 Science previous year papers (2021-2024).", '
+            '"papers": [{"title": "CBSE Class 10 Science 2024 Question Paper", "year": "2024", '
+            '"paper_type": "PYQ", "source_name": "cbseacademic.nic.in", '
+            '"url": "https://cbseacademic.nic.in/web_material/SQP/ClassX_2023_24/Science-SQP.pdf", '
+            '"is_pdf_likely": true, "description": "Official CBSE sample/question paper."}], '
+            '"repeated_topics": [{"topic": "Chemical Reactions & Equations", "frequency": "4/4 years", "weightage_hint": "High"}]}'
+        ),
+        "grounding_sources": [
+            {"title": "CBSE Academic Portal", "url": "https://cbseacademic.nic.in/SQP_CLASSX_2023-24.html"}
+        ],
+        "web_search_queries": ["Class 10 CBSE Science last 4 years paper pdf"],
+        "provider": "gemini_google_search",
+        "error": None,
+    }
+    with patch("app.services.ai_provider.AIProviderService.search_with_google", return_value=mock_search):
+        resp = client.post(
+            "/api/papers/search",
+            headers=hdr,
+            json={
+                "query": "Class 10 CBSE Science last 4 years paper",
+                "education_level": "Class 10",
+                "board_or_university": "CBSE",
+                "subject": "Science",
+                "years_requested": 4,
+            },
+        )
+    assert resp.status_code == 200
+    search_rec = resp.json()["search"]
+    assert search_rec["provider"] == "gemini_google_search"
+    assert len(search_rec["papers"]) >= 2
+    assert len(search_rec["repeated_topics"]) == 1
+
+    # Saved history visible to Alice, isolated from Bob
+    hist = client.get("/api/papers/history", headers=hdr)
+    assert hist.status_code == 200
+    assert any(s["id"] == search_rec["id"] for s in hist.json()["searches"])
+
+    bob_reg = client.post(
+        "/api/auth/register",
+        json={"name": "Bob Papers", "email": f"bob_papers_{uuid.uuid4().hex[:6]}@study.local", "password": "BobPassword123!"},
+    )
+    assert bob_reg.status_code == 201
+    bob_hdr = {"Authorization": f"Bearer {bob_reg.json()['access_token']}"}
+    assert not any(s["id"] == search_rec["id"] for s in client.get("/api/papers/history", headers=bob_hdr).json()["searches"])
+    assert client.delete(f"/api/papers/history/{search_rec['id']}", headers=bob_hdr).status_code == 404
+
+    # SSRF protection blocks localhost/private IPs
+    ssrf = client.post(
+        "/api/papers/import",
+        headers=hdr,
+        json={"url": "http://127.0.0.1:8000/api/health", "title": "Internal", "subject": "Science"},
+    )
+    assert ssrf.status_code == 400
+
+    # HTML webpage import extracts text + discovered PDF links
+    html_sample = (
+        "<html><body><h1>CBSE Class 10 Science Archive</h1>"
+        "<p>Download previous year papers and marking schemes for board exam preparation and practice.</p>"
+        "<a href='/papers/science_2024.pdf'>Science 2024 Paper PDF</a>"
+        "</body></html>"
+    ).encode("utf-8")
+    with patch(
+        "app.services.papers_service._fetch_url_safely",
+        return_value=("https://cbseacademic.nic.in/archive.html", "text/html", html_sample),
+    ):
+        imp = client.post(
+            "/api/papers/import",
+            headers=hdr,
+            json={"url": "https://cbseacademic.nic.in/archive.html", "title": "CBSE Archive", "subject": "Science"},
+        )
+    assert imp.status_code == 200
+    imp_data = imp.json()
+    assert imp_data["imported"] is True
+    assert imp_data["document"]["id"] > 0
+    assert len(imp_data["discovered_pdfs"]) == 1
+    assert imp_data["discovered_pdfs"][0]["url"] == "https://cbseacademic.nic.in/papers/science_2024.pdf"
+
+    # 1-click Mock PYQ Quiz & Handwritten Notes generation from search_id
+    quiz_pack = client.post(
+        "/api/papers/create-study-pack",
+        headers=hdr,
+        json={"search_id": search_rec["id"], "pack_type": "quiz", "num_questions": 3},
+    )
+    assert quiz_pack.status_code == 200
+    assert quiz_pack.json()["quiz_id"] > 0
+
+    notes_pack = client.post(
+        "/api/papers/create-study-pack",
+        headers=hdr,
+        json={"search_id": search_rec["id"], "pack_type": "notes", "language": "English"},
+    )
+    assert notes_pack.status_code == 200
+    assert notes_pack.json()["note_id"] > 0
+
+
+def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client: TestClient, alice_headers: dict):
+    from types import SimpleNamespace
+    from app.services.ai_provider import AIProviderService
+    from app.services.youtube_service import YouTubeTranscriptError
+
+    # 1. Verify AQ. Vertex AI Express key routing + thinkingConfig=0 + model normalization
+    vertex_us = SimpleNamespace(
+        ai_provider="gemini",
+        gemini_model="gemini",
+        groq_model="llama-3.3-70b-versatile",
+        custom_gemini_key="AQ.Ab8RN6MockVertexExpressKey",
+        custom_groq_key="",
+    )
+    ai = AIProviderService(vertex_us)
+    assert ai.gemini_model == "gemini-2.5-flash"
+    assert ai.is_vertex_key is True
+    assert ai.gemini_endpoint("generateContent") == (
+        "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent"
+    )
+    gen_cfg = ai.gemini_generation_config(temperature=0.2, json_mode=True, disable_thinking=True)
+    assert gen_cfg["thinkingConfig"] == {"thinkingBudget": 0}
+    assert ai.embed_texts(["sample"]) is None
+
+    # 2. Settings validation rejects swapped keys and normalizes invalid Gemini model names
+    hdr = _auth(alice_headers)
+    swapped = client.put("/api/settings", headers=hdr, json={"custom_gemini_key": "gsk_wrong_box_key"})
+    assert swapped.status_code == 400
+    assert "Groq" in swapped.json()["detail"]
+
+    swapped_groq = client.put("/api/settings", headers=hdr, json={"custom_groq_key": "AQ.Ab8RN6WrongBox"})
+    assert swapped_groq.status_code == 400
+    assert "Gemini" in swapped_groq.json()["detail"]
+
+    # Saving only Groq auto-switches provider to groq & normalizes model "gemini" -> "gemini-2.5-flash"
+    norm = client.put(
+        "/api/settings",
+        headers=hdr,
+        json={"clear_gemini_key": True, "custom_groq_key": "gsk_test_only_groq", "gemini_model": "gemini"},
+    )
+    assert norm.status_code == 200
+    assert norm.json()["gemini_model"] == "gemini-2.5-flash"
+    assert norm.json()["ai_provider"] == "groq"
+
+    # 3. Test-key endpoint detects key mismatch cleanly and delegates valid checks
+    mismatch = client.post(
+        "/api/settings/test-key",
+        headers=hdr,
+        json={"provider": "gemini", "api_key": "gsk_wrong_provider"},
+    )
+    assert mismatch.status_code == 200
+    assert mismatch.json()["ok"] is False
+
+    # 4. Groq metadata fallback succeeds when captions fail and rich description exists
+    rich_desc = (
+        "00:00 Introduction to Neural Networks\n"
+        "02:15 Gradient Descent and Loss Surfaces\n"
+        "05:40 Backpropagation via Chain Rule and Weight Updates in Deep Learning."
+    )
+    with patch(
+        "app.services.youtube_service._fetch_raw_transcript",
+        side_effect=YouTubeTranscriptError("YouTube blocked direct caption fetching from the cloud server IP."),
+    ), patch(
+        "app.services.youtube_service._fetch_watch_page_captions_and_meta",
+        return_value=([], {"description": rich_desc}),
+    ), patch(
+        "app.services.youtube_service.fetch_oembed_metadata",
+        return_value={
+            "title": "Neural Networks Intro",
+            "author": "CS Prof",
+            "thumbnail_url": "https://img.youtube.com/vi/aircAruvnKk/hqdefault.jpg",
+            "url": "https://www.youtube.com/watch?v=aircAruvnKk",
+        },
+    ), patch(
+        "app.services.ai_provider.AIProviderService._call_groq",
+        return_value='{"segments": [{"timestamp": "00:00", "topic": "Intro", "text": "Neural networks overview."}]}',
+    ):
+        yt_groq = client.post(
+            "/api/documents/youtube",
+            headers=hdr,
+            json={"url": "https://www.youtube.com/watch?v=aircAruvnKk", "subject": "ML"},
+        )
+        assert yt_groq.status_code == 200
+        doc = yt_groq.json()["document"]
+        assert doc["metadata"]["extraction_method"] == "groq_metadata"
+
+    # Clean up Alice's test Groq key
+    client.put("/api/settings", headers=hdr, json={"clear_groq_key": True, "ai_provider": "gemini"})
+

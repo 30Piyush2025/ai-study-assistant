@@ -19,8 +19,37 @@ class AIProviderError(Exception):
     """Raised when an external AI provider fails cleanly."""
 
 
+def is_vertex_express_key(key: str) -> bool:
+    """Return True when the Gemini API key is a Google Vertex AI Express key (`AQ.`)."""
+    return (key or "").strip().startswith("AQ.")
+
+
+def normalize_gemini_model(model: Optional[str], default: Optional[str] = None) -> str:
+    """Normalize user-saved Gemini model IDs, fixing blank or shorthand values like 'gemini'."""
+    fallback = (default or settings.GEMINI_MODEL or "gemini-2.5-flash").strip()
+    clean = (model or "").strip()
+    if not clean or clean.lower() == "gemini" or " " in clean:
+        return fallback
+    if clean.startswith("models/"):
+        clean = clean[len("models/"):]
+    return clean or fallback
+
+
+def _extract_error_message(resp: httpx.Response) -> str:
+    detail = resp.text[:250]
+    try:
+        err_json = resp.json()
+        if isinstance(err_json, dict):
+            msg = (err_json.get("error") or {}).get("message")
+            if msg:
+                return str(msg)[:280]
+    except Exception:
+        pass
+    return detail
+
+
 class AIProviderService:
-    """Unified interface for Gemini and Groq LLM generation + embeddings."""
+    """Unified interface for Gemini (AI Studio & Vertex Express) and Groq LLM generation + embeddings."""
 
     def __init__(self, user_settings: Optional[UserSetting] = None):
         self.provider = (user_settings.ai_provider if user_settings else None) or settings.AI_PROVIDER or "gemini"
@@ -28,9 +57,35 @@ class AIProviderService:
         custom_groq = decrypt_secret(user_settings.custom_groq_key) if user_settings and user_settings.custom_groq_key else ""
         self.gemini_key = (custom_gem or settings.GEMINI_API_KEY).strip()
         self.groq_key = (custom_groq or settings.GROQ_API_KEY).strip()
-        self.gemini_model = (user_settings.gemini_model if user_settings else None) or settings.GEMINI_MODEL
-        self.groq_model = (user_settings.groq_model if user_settings else None) or settings.GROQ_MODEL
+        self.gemini_model = normalize_gemini_model(user_settings.gemini_model if user_settings else None, settings.GEMINI_MODEL)
+        self.groq_model = ((user_settings.groq_model if user_settings else None) or settings.GROQ_MODEL).strip() or settings.GROQ_MODEL
         self.embedding_model = settings.GEMINI_EMBEDDING_MODEL
+
+    @property
+    def is_vertex_key(self) -> bool:
+        return is_vertex_express_key(self.gemini_key)
+
+    def gemini_endpoint(self, action: str, model: Optional[str] = None) -> str:
+        mdl = normalize_gemini_model(model, self.gemini_model)
+        if self.is_vertex_key:
+            return f"https://aiplatform.googleapis.com/v1/publishers/google/models/{mdl}:{action}"
+        return f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:{action}"
+
+    def gemini_generation_config(
+        self,
+        temperature: float = 0.35,
+        json_mode: bool = False,
+        disable_thinking: bool = False,
+        max_output_tokens: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        cfg: Dict[str, Any] = {"temperature": temperature}
+        if json_mode:
+            cfg["responseMimeType"] = "application/json"
+        if max_output_tokens is not None:
+            cfg["maxOutputTokens"] = max_output_tokens
+        if disable_thinking and self.gemini_model.startswith("gemini-2.5"):
+            cfg["thinkingConfig"] = {"thinkingBudget": 0}
+        return cfg
 
     def active_provider_info(self) -> Dict[str, Any]:
         gemini_ready = bool(self.gemini_key)
@@ -55,23 +110,21 @@ class AIProviderService:
         if not self.gemini_key:
             raise AIProviderError("GEMINI_API_KEY is not configured.")
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.gemini_model}:generateContent"
+        url = self.gemini_endpoint("generateContent")
         payload: Dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": temperature},
+            "generationConfig": self.gemini_generation_config(temperature=temperature, json_mode=json_mode),
         }
         if system_instruction:
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
-        if json_mode:
-            payload["generationConfig"]["responseMimeType"] = "application/json"
 
         try:
             with httpx.Client(timeout=settings.AI_REQUEST_TIMEOUT) as client:
-                resp = client.post(url, params={"key": self.gemini_key}, json=payload)
+                resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
             if resp.status_code == 429:
                 raise AIProviderError("Gemini API rate limit exceeded. Please retry shortly.")
             if resp.status_code >= 400:
-                raise AIProviderError(f"Gemini API error ({resp.status_code}): {resp.text[:250]}")
+                raise AIProviderError(f"Gemini API error ({resp.status_code}): {_extract_error_message(resp)}")
             data = resp.json()
             candidates = data.get("candidates") or []
             if not candidates:
@@ -171,7 +224,7 @@ class AIProviderService:
 
     def embed_texts(self, texts: List[str]) -> Optional[List[List[float]]]:
         """Generate dense vector embeddings via Gemini `batchEmbedContents` (batched in groups of 50)."""
-        if not self.gemini_key or not texts:
+        if not self.gemini_key or not texts or self.is_vertex_key:
             return None
         vectors: List[List[float]] = []
         batch_url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.embedding_model}:batchEmbedContents"
@@ -189,7 +242,7 @@ class AIProviderService:
                     ]
                     resp = client.post(
                         batch_url,
-                        params={"key": self.gemini_key},
+                        headers={"x-goog-api-key": self.gemini_key},
                         json={"requests": requests_payload},
                     )
                     if resp.status_code != 200:
@@ -245,16 +298,22 @@ class AIProviderService:
                 logger.warning("Groq streaming failed: %s", exc)
 
         if self.gemini_key:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.gemini_model}:streamGenerateContent"
+            url = self.gemini_endpoint("streamGenerateContent")
             payload: Dict[str, Any] = {
                 "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.2},
+                "generationConfig": self.gemini_generation_config(temperature=0.2),
             }
             if system_instruction:
                 payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
             try:
                 async with httpx.AsyncClient(timeout=settings.AI_REQUEST_TIMEOUT) as client:
-                    async with client.stream("POST", url, params={"key": self.gemini_key, "alt": "sse"}, json=payload) as resp:
+                    async with client.stream(
+                        "POST",
+                        url,
+                        headers={"x-goog-api-key": self.gemini_key},
+                        params={"alt": "sse"},
+                        json=payload,
+                    ) as resp:
                         if resp.status_code == 200:
                             async for line in resp.aiter_lines():
                                 if line.startswith("data: "):
@@ -276,3 +335,144 @@ class AIProviderService:
         if text:
             for word in text.split(" "):
                 yield word + " "
+
+    def search_with_google(
+        self,
+        prompt: str,
+        system_instruction: str = "",
+        temperature: float = 0.2,
+    ) -> Dict[str, Any]:
+        """Run Google Search-grounded generation via Gemini `google_search` tool."""
+        if not self.gemini_key:
+            return {
+                "text": None,
+                "grounding_sources": [],
+                "web_search_queries": [],
+                "provider": "local_fallback",
+                "error": "GEMINI_API_KEY is not configured; add your free Gemini API key in Settings for live Google Search.",
+            }
+
+        url = self.gemini_endpoint("generateContent")
+        payload: Dict[str, Any] = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "tools": [{"google_search": {}}],
+            "generationConfig": self.gemini_generation_config(temperature=temperature),
+        }
+        if system_instruction:
+            payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
+
+        try:
+            with httpx.Client(timeout=settings.AI_REQUEST_TIMEOUT) as client:
+                resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+            if resp.status_code == 429:
+                raise AIProviderError("Gemini API rate limit exceeded. Please retry shortly.")
+            if resp.status_code >= 400:
+                detail = resp.text[:250]
+                try:
+                    detail = resp.json().get("error", {}).get("message") or detail
+                except Exception:
+                    pass
+                raise AIProviderError(f"Gemini search error ({resp.status_code}): {detail}")
+
+            data = resp.json()
+            candidates = data.get("candidates") or []
+            if not candidates:
+                raise AIProviderError("Gemini returned no search candidates.")
+
+            cand = candidates[0]
+            parts = cand.get("content", {}).get("parts", [])
+            text = "".join(p.get("text", "") for p in parts).strip()
+            meta = cand.get("groundingMetadata") or {}
+
+            grounding_sources: List[Dict[str, str]] = []
+            seen_urls = set()
+            for chunk in meta.get("groundingChunks") or []:
+                web = chunk.get("web") if isinstance(chunk, dict) else None
+                if not isinstance(web, dict):
+                    continue
+                uri = (web.get("uri") or "").strip()
+                title = (web.get("title") or "").strip() or "Verified Source"
+                if uri and uri not in seen_urls:
+                    seen_urls.add(uri)
+                    grounding_sources.append({"title": title[:200], "url": uri})
+
+            queries = [
+                str(q).strip()
+                for q in (meta.get("webSearchQueries") or [])
+                if str(q).strip()
+            ]
+            return {
+                "text": text,
+                "grounding_sources": grounding_sources,
+                "web_search_queries": queries,
+                "provider": "gemini_google_search",
+                "error": None,
+            }
+        except AIProviderError as exc:
+            logger.warning("Gemini Google Search failed: %s", exc)
+            return {
+                "text": None,
+                "grounding_sources": [],
+                "web_search_queries": [],
+                "provider": "local_fallback",
+                "error": str(exc),
+            }
+        except httpx.TimeoutException:
+            return {
+                "text": None,
+                "grounding_sources": [],
+                "web_search_queries": [],
+                "provider": "local_fallback",
+                "error": "Gemini Google Search request timed out.",
+            }
+        except httpx.HTTPError as exc:
+            return {
+                "text": None,
+                "grounding_sources": [],
+                "web_search_queries": [],
+                "provider": "local_fallback",
+                "error": f"Gemini Google Search network error: {exc}",
+            }
+
+    def verify_credentials(self, target_provider: Optional[str] = None) -> Dict[str, Any]:
+        """Run a lightweight live check against the configured Gemini or Groq API key."""
+        prov = (target_provider or self.provider or "gemini").strip().lower()
+        if prov == "groq":
+            if not self.groq_key:
+                return {"ok": False, "provider": "groq", "key_type": "none", "model": self.groq_model, "detail": "No Groq API key is configured."}
+            try:
+                with httpx.Client(timeout=15.0) as client:
+                    resp = client.post(
+                        "https://api.groq.com/openai/v1/chat/completions",
+                        headers={"Authorization": f"Bearer {self.groq_key}", "Content-Type": "application/json"},
+                        json={
+                            "model": self.groq_model,
+                            "messages": [{"role": "user", "content": "Reply with OK."}],
+                            "max_tokens": 8,
+                            "temperature": 0,
+                        },
+                    )
+                if resp.status_code == 200:
+                    return {"ok": True, "provider": "groq", "key_type": "groq", "model": self.groq_model, "detail": "Groq API key verified."}
+                return {"ok": False, "provider": "groq", "key_type": "groq", "model": self.groq_model, "detail": f"Groq returned ({resp.status_code}): {_extract_error_message(resp)}"}
+            except Exception as exc:
+                return {"ok": False, "provider": "groq", "key_type": "groq", "model": self.groq_model, "detail": f"Groq check failed: {exc}"}
+
+        if not self.gemini_key:
+            return {"ok": False, "provider": "gemini", "key_type": "none", "model": self.gemini_model, "detail": "No Gemini API key is configured."}
+
+        key_type = "vertex_express" if self.is_vertex_key else "ai_studio"
+        url = self.gemini_endpoint("generateContent")
+        payload = {
+            "contents": [{"role": "user", "parts": [{"text": "Reply with OK."}]}],
+            "generationConfig": self.gemini_generation_config(temperature=0.0, disable_thinking=True, max_output_tokens=8),
+        }
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+            if resp.status_code == 200:
+                label = "Vertex AI Express" if self.is_vertex_key else "Google AI Studio"
+                return {"ok": True, "provider": "gemini", "key_type": key_type, "model": self.gemini_model, "detail": f"Gemini ({label}) API key verified."}
+            return {"ok": False, "provider": "gemini", "key_type": key_type, "model": self.gemini_model, "detail": f"Gemini returned ({resp.status_code}): {_extract_error_message(resp)}"}
+        except Exception as exc:
+            return {"ok": False, "provider": "gemini", "key_type": key_type, "model": self.gemini_model, "detail": f"Gemini check failed: {exc}"}

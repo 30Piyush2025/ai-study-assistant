@@ -208,3 +208,25 @@ class StudySessionUpdateRequest(BaseModel):
     duration_minutes: Optional[int] = Field(None, ge=1, le=720)
     session_date: Optional[date] = None
     activity_type: Optional[str] = Field(None, pattern="^(study|revision|quiz|notes|pomodoro)$")
+
+
+class PaperSearchRequest(BaseModel):
+    query: str = Field(..., min_length=3, max_length=500)
+    education_level: str = Field("", max_length=120)
+    board_or_university: str = Field("", max_length=160)
+    subject: str = Field("", max_length=160)
+    years_requested: int = Field(4, ge=1, le=10)
+
+
+class PaperImportRequest(BaseModel):
+    url: str = Field(..., min_length=8, max_length=1500)
+    title: str = Field("", max_length=255)
+    subject: str = Field("General", max_length=200)
+
+
+class PaperStudyPackRequest(BaseModel):
+    search_id: int
+    pack_type: str = Field("quiz", pattern="^(quiz|notes)$")
+    num_questions: int = Field(5, ge=1, le=15)
+    difficulty: str = Field("medium", pattern="^(easy|medium|hard)$")
+    language: str = Field("English", pattern="^(English|Hinglish)$")
