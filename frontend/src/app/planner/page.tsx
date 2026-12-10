@@ -83,8 +83,8 @@ export default function PlannerPage() {
   const [editHours, setEditHours] = useState("");
   const [editStatus, setEditStatus] = useState("pending");
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [sylRes, schedRes] = await Promise.all([
         api.get<{ syllabi: Syllabus[] }>("/api/syllabus"),
@@ -98,7 +98,7 @@ export default function PlannerPage() {
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to load planner", "error");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -192,9 +192,15 @@ export default function PlannerPage() {
         setActiveSyllabusId(res.syllabus.id);
         toast(`Extracted syllabus & scheduled ${res.schedule_summary.total_sessions} sessions!`, "success");
       }
-      await loadData();
+      await loadData(true);
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to generate study plan", "error");
+      const msg = err instanceof Error ? err.message : "Failed to generate study plan";
+      toast(
+        msg === "Failed to fetch"
+          ? "Network or upload timeout reaching API. Please re-select the PDF file or paste syllabus text."
+          : msg,
+        "error"
+      );
     } finally {
       setSubmitting(false);
     }
@@ -206,7 +212,7 @@ export default function PlannerPage() {
         syllabus_id: activeSyllabusId,
       });
       toast(res.message, res.rescheduled_count > 0 ? "success" : "info");
-      await loadData();
+      await loadData(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to reschedule", "error");
     }
@@ -215,7 +221,7 @@ export default function PlannerPage() {
   const toggleTopic = async (topicId: number) => {
     try {
       await api.patch(`/api/syllabus/topics/${topicId}/toggle`, {});
-      await loadData();
+      await loadData(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to toggle topic", "error");
     }
@@ -225,7 +231,7 @@ export default function PlannerPage() {
     try {
       await api.patch(`/api/schedule/${item.id}`, { status });
       toast(`Marked "${item.title}" as ${status}.`, "success");
-      await loadData();
+      await loadData(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to update session", "error");
     }
@@ -250,7 +256,7 @@ export default function PlannerPage() {
       });
       toast("Timetable entry updated.", "success");
       setEditingItem(null);
-      await loadData();
+      await loadData(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to save edit", "error");
     }
@@ -261,7 +267,7 @@ export default function PlannerPage() {
       await api.del(`/api/syllabus/${id}`);
       toast("Syllabus plan deleted.", "info");
       if (activeSyllabusId === id) setActiveSyllabusId(null);
-      await loadData();
+      await loadData(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Delete failed", "error");
     }

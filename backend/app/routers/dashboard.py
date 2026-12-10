@@ -120,14 +120,12 @@ def get_dashboard(
             "sessions": sum(1 for s in sessions if s.session_date == d),
         })
 
-    # Recent study sessions (what the student studied previously)
-    recent_sessions = (
-        db.query(StudySession)
-        .filter(StudySession.user_id == current_user.id)
-        .order_by(StudySession.session_date.desc(), StudySession.id.desc())
-        .limit(6)
-        .all()
-    )
+    # Recent study sessions derived from already-loaded sessions (eliminates extra DB query)
+    recent_sessions = sorted(
+        sessions,
+        key=lambda s: (s.session_date, s.id),
+        reverse=True,
+    )[:6]
 
     flashcard_count = db.query(Flashcard).filter(Flashcard.user_id == current_user.id).count()
 

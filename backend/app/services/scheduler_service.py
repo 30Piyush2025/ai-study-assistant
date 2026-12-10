@@ -396,12 +396,15 @@ def reschedule_missed_topics(
     if not overdue_or_missed:
         return {"rescheduled_count": 0, "message": "No missed or overdue study sessions found."}
 
-    syllabi_map: Dict[int, Syllabus] = {}
-    for s in overdue_or_missed:
-        if s.syllabus_id not in syllabi_map:
-            syl = db.query(Syllabus).filter(Syllabus.id == s.syllabus_id).first()
-            if syl:
-                syllabi_map[s.syllabus_id] = syl
+    needed_syl_ids = {s.syllabus_id for s in overdue_or_missed if s.syllabus_id}
+    syllabi_map: Dict[int, Syllabus] = (
+        {
+            syl.id: syl
+            for syl in db.query(Syllabus).filter(Syllabus.id.in_(needed_syl_ids)).all()
+        }
+        if needed_syl_ids
+        else {}
+    )
 
     # Compute global load and occupied time intervals across all user sessions from ref_date onward
     all_user_future = (
@@ -421,6 +424,14 @@ def reschedule_missed_topics(
         st = _parse_start_hour(s.start_time)
         occupied_by_day.setdefault(s.scheduled_date, []).append((st, st + s.duration_hours + (s.break_minutes / 60.0)))
 
+    def _fmt_hhmm(val: float) -> str:
+        hh = int(val)
+        mm = int(round((val - hh) * 60))
+        if mm >= 60:
+            hh += 1
+            mm -= 60
+        return f"{hh % 24:02d}:{mm:02d}"
+
     rescheduled_count = 0
     for session in overdue_or_missed:
         syl = syllabi_map.get(session.syllabus_id)
@@ -435,12 +446,11 @@ def reschedule_missed_topics(
             if load + session.duration_hours <= cap:
                 slots = occupied_by_day.setdefault(cand, [])
                 new_start = _find_non_conflicting_start(slots, session.duration_hours)
-                sh = int(new_start)
-                sm = int(round((new_start - sh) * 60))
                 session.scheduled_date = cand
-                session.start_time = f"{sh % 24:02d}:{sm:02d}"
+                session.start_time = _fmt_hhmm(new_start)
                 session.status = "pending"
-                session.notes = (session.notes + " [Auto-rescheduled]").strip()
+                if "[Auto-rescheduled]" not in (session.notes or ""):
+                    session.notes = ((session.notes or "") + " [Auto-rescheduled]").strip()
                 future_load[(syl.id, cand)] = load + session.duration_hours
                 slots.append((new_start, new_start + session.duration_hours))
                 placed = True
@@ -449,12 +459,11 @@ def reschedule_missed_topics(
             fallback_day = max(ref_date, syl.exam_date)
             slots = occupied_by_day.setdefault(fallback_day, [])
             new_start = _find_non_conflicting_start(slots, session.duration_hours)
-            sh = int(new_start)
-            sm = int(round((new_start - sh) * 60))
             session.scheduled_date = fallback_day
-            session.start_time = f"{sh % 24:02d}:{sm:02d}"
+            session.start_time = _fmt_hhmm(new_start)
             session.status = "pending"
-            session.notes = (session.notes + " [Catch-up priority]").strip()
+            if "[Catch-up priority]" not in (session.notes or ""):
+                session.notes = ((session.notes or "") + " [Catch-up priority]").strip()
             slots.append((new_start, new_start + session.duration_hours))
         rescheduled_count += 1
 

@@ -66,6 +66,12 @@ export default function FlashcardsPage() {
   const [count, setCount] = useState("8");
   const [difficulty, setDifficulty] = useState<"easy" | "medium" | "hard">("medium");
   const [generating, setGenerating] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+
+  const loadOnlyCards = async () => {
+    const fRes = await api.get<{ flashcards: Flashcard[] }>("/api/flashcards");
+    setCards(fRes.flashcards);
+  };
 
   const loadCards = async () => {
     try {
@@ -105,7 +111,7 @@ export default function FlashcardsPage() {
       setFilterDifficulty(difficulty);
       setIndex(0);
       setFlipped(false);
-      await loadCards();
+      await loadOnlyCards();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Generation failed", "error");
     } finally {
@@ -129,18 +135,22 @@ export default function FlashcardsPage() {
   const current = visibleCards[safeIdx] || null;
 
   const reviewCard = async (opts: { status?: "known" | "need_revision"; quality?: number; label: string }) => {
-    if (!current) return;
+    if (!current || reviewing) return;
+    setReviewing(true);
+    const shouldAdvance = filterStatus === "all" || (filterStatus === "due" && opts.quality !== undefined && opts.quality < 3);
     try {
       await api.patch(`/api/flashcards/${current.id}`, {
         ...(opts.status ? { status: opts.status } : {}),
         ...(opts.quality !== undefined ? { quality: opts.quality } : {}),
       });
       toast(opts.label, "success");
-      await loadCards();
+      await loadOnlyCards();
       setFlipped(false);
-      if (safeIdx < visibleCards.length - 1) setIndex((i) => i + 1);
+      if (shouldAdvance && safeIdx < visibleCards.length - 1) setIndex((i) => i + 1);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Update failed", "error");
+    } finally {
+      setReviewing(false);
     }
   };
 
@@ -152,13 +162,17 @@ export default function FlashcardsPage() {
   };
 
   const deleteCard = async (id: number) => {
+    if (reviewing) return;
+    setReviewing(true);
     try {
       await api.del(`/api/flashcards/${id}`);
-      await loadCards();
+      await loadOnlyCards();
       setIndex(0);
       setFlipped(false);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Delete failed", "error");
+    } finally {
+      setReviewing(false);
     }
   };
 
@@ -467,6 +481,7 @@ export default function FlashcardsPage() {
                 <Button
                   variant="outline"
                   size="sm"
+                  disabled={reviewing}
                   onClick={() => reviewCard({ quality: 2, label: "SM-2: Again (review tomorrow)" })}
                 >
                   <RotateCcw className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" /> Again (1d)
@@ -474,6 +489,7 @@ export default function FlashcardsPage() {
                 <Button
                   variant="outline"
                   size="sm"
+                  disabled={reviewing}
                   onClick={() => reviewCard({ quality: 3, label: "SM-2: Hard scheduled" })}
                 >
                   Hard
@@ -481,12 +497,14 @@ export default function FlashcardsPage() {
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={reviewing}
                   onClick={() => reviewCard({ quality: 4, label: "SM-2: Good — scheduled!" })}
                 >
                   Good
                 </Button>
                 <Button
                   size="sm"
+                  disabled={reviewing}
                   onClick={() => reviewCard({ quality: 5, label: "SM-2: Easy — interval extended!" })}
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" /> Easy

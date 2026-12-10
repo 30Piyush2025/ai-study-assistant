@@ -1179,3 +1179,230 @@ def test_15_quiz_types_hard_flashcards_4styles_and_detailed_notes(client: TestCl
         assert sn["detail_level"] == "short"
         assert 3 <= sn["page_count"] <= 6
 
+
+def test_16_long_youtube_chunking_503_retry_and_reschedule_fixes(client: TestClient, alice_headers: dict):
+    """Verify Gemini 503 backoff, long-video MEDIA_RESOLUTION_LOW + 35m chunking fallback, and hh:60 reschedule guard."""
+    import httpx
+    from app.models import Syllabus, Unit, Topic, StudySchedule, TopicProgress
+    from app.services.ai_provider import AIProviderService
+    from app.services.youtube_service import _fetch_transcript_via_gemini
+    from app.services.scheduler_service import reschedule_missed_topics
+
+    # 1. AIProviderService._post_gemini transient 503 retry recovery (fast mocked sleep)
+    ai = AIProviderService()
+    ai.gemini_key = "AIzaSyMockTestKeyFor503Retry"
+    ai.gemini_model = "gemini-2.5-flash"
+
+    call_log = []
+
+    def _mock_post_503(self_client, url, headers=None, json=None):
+        call_log.append((url, json))
+        req = httpx.Request("POST", url)
+        if len(call_log) == 1:
+            return httpx.Response(503, request=req, json={"error": {"message": "Service temporarily unavailable"}})
+        return httpx.Response(
+            200,
+            request=req,
+            json={"candidates": [{"content": {"parts": [{"text": '{"ok": true}'}]}}]},
+        )
+
+    with patch("app.services.ai_provider.time.sleep", return_value=None), patch.object(
+        httpx.Client, "post", new=_mock_post_503
+    ):
+        retry_resp = ai._post_gemini("generateContent", {"contents": []})
+    assert retry_resp.status_code == 200
+    assert len(call_log) == 2
+
+    # 2. _fetch_transcript_via_gemini: MEDIA_RESOLUTION_LOW + 35-minute video_metadata chunking on 1M token limit 400
+    video_payloads = []
+
+    def _mock_video_post(self_ai, action, payload, timeout=None, model=None, retries=2):
+        video_payloads.append(payload)
+        req = httpx.Request("POST", "https://mock-gemini.local")
+        part_video = payload["contents"][0]["parts"][0]
+        vm = part_video.get("video_metadata")
+        if not vm:
+            # Whole video exceeded 1M token limit even at MEDIA_RESOLUTION_LOW
+            return httpx.Response(
+                400,
+                request=req,
+                json={
+                    "error": {
+                        "message": "The input token count exceeds the maximum number of tokens allowed (1048576); input token count: 1471540"
+                    }
+                },
+            )
+        start_offset = vm["start_offset"]
+        if start_offset in ("0s", "2100s", "4200s"):
+            return httpx.Response(
+                200,
+                request=req,
+                json={
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {
+                                        "text": f'{{"segments": [{{"timestamp": "{start_offset}", "topic": "Chunk {start_offset}", "text": "Detailed lecture content from {start_offset}."}}]}}'
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+            )
+        # Past video end
+        return httpx.Response(400, request=req, json={"error": {"message": "startOffset exceeds video duration"}})
+
+    from app.security import encrypt_secret
+    mock_settings = UserSetting(
+        user_id=alice_headers["user_id"],
+        ai_provider="gemini",
+        gemini_model="gemini-2.5-flash",
+        custom_gemini_key=encrypt_secret("AIzaSyMockVideoKey"),
+    )
+    with patch.object(AIProviderService, "_post_gemini", new=_mock_video_post):
+        segs = _fetch_transcript_via_gemini("https://youtu.be/j0fczx8LAcE", mock_settings)
+
+    assert len(segs) == 3
+    assert [s["page_number"] for s in segs] == [1, 2, 3]
+    assert video_payloads[0]["generationConfig"]["mediaResolution"] == "MEDIA_RESOLUTION_LOW"
+    chunk_offsets = [
+        p["contents"][0]["parts"][0]["video_metadata"]["start_offset"]
+        for p in video_payloads
+        if "video_metadata" in p["contents"][0]["parts"][0]
+    ]
+    assert "0s" in chunk_offsets and "2100s" in chunk_offsets and "4200s" in chunk_offsets
+
+    # 3. reschedule_missed_topics: hh:60 rollover & no duplicate [Auto-rescheduled] + TopicProgress isolation
+    uid = alice_headers["user_id"]
+    with SessionLocal() as db:
+        from app.models import Subject
+
+        syl = Syllabus(
+            user_id=uid,
+            title="Test Edge Syllabus",
+            raw_text="Edge testing syllabus",
+            exam_date=date.today() + timedelta(days=5),
+            daily_hours=5.0,
+        )
+        db.add(syl)
+        db.flush()
+        subj = Subject(user_id=uid, syllabus_id=syl.id, name="Unit E")
+        db.add(subj)
+        db.flush()
+        unit = Unit(user_id=uid, subject_id=subj.id, title="Unit E", unit_number=1)
+        db.add(unit)
+        db.flush()
+        t_exact = Topic(
+            user_id=uid,
+            unit_id=unit.id,
+            title="B-Tree Indexing",
+            difficulty="medium",
+            estimated_hours=1.5,
+        )
+        t_sibling = Topic(
+            user_id=uid,
+            unit_id=unit.id,
+            title="Hash Joins",
+            difficulty="medium",
+            estimated_hours=1.5,
+        )
+        db.add_all([t_exact, t_sibling])
+        db.flush()
+        db.add_all([
+            TopicProgress(user_id=uid, topic_id=t_exact.id, subject_name="Unit E", topic_name="B-Tree Indexing", mastery_score=50.0),
+            TopicProgress(user_id=uid, topic_id=t_sibling.id, subject_name="Unit E", topic_name="Hash Joins", mastery_score=50.0),
+        ])
+        # Slot ending at 09:59.99 causes round((val - hh) * 60) == 60 if buggy
+        db.add(
+            StudySchedule(
+                user_id=uid,
+                syllabus_id=syl.id,
+                topic_id=t_exact.id,
+                scheduled_date=date.today(),
+                start_time="09:00",
+                duration_hours=0.999,
+                break_minutes=0,
+                session_type="study",
+                title="Blocker Slot",
+                subject_name="Unit E",
+                difficulty="medium",
+                status="pending",
+            )
+        )
+        missed_row = StudySchedule(
+            user_id=uid,
+            syllabus_id=syl.id,
+            topic_id=t_sibling.id,
+            scheduled_date=date.today() - timedelta(days=1),
+            start_time="09:00",
+            duration_hours=1.0,
+            break_minutes=0,
+            session_type="study",
+            title="Missed Sibling",
+            subject_name="Unit E",
+            difficulty="medium",
+            status="missed",
+            notes="Initial note",
+        )
+        db.add(missed_row)
+        db.commit()
+        missed_id = missed_row.id
+
+        res1 = reschedule_missed_topics(db, uid, syllabus_id=syl.id)
+        assert res1["rescheduled_count"] >= 1
+        db.refresh(missed_row)
+        assert ":60" not in missed_row.start_time
+        assert missed_row.notes.count("[Auto-rescheduled]") == 1
+
+        # Calling reschedule again after marking it missed a second time must not duplicate tag
+        missed_row.status = "missed"
+        db.commit()
+        reschedule_missed_topics(db, uid, syllabus_id=syl.id)
+        db.refresh(missed_row)
+        assert missed_row.notes.count("[Auto-rescheduled]") == 1
+
+        # 4. Exact TopicProgress match shouldn't clobber sibling subject row on quiz submit
+        hdr = _auth(alice_headers)
+        qgen = client.post(
+            "/api/quiz/generate",
+            headers=hdr,
+            json={
+                "source_text": "B-Tree Indexing keeps balanced search trees for disk pages. Node splits keep depth logarithmic during database inserts.",
+                "title": "B-Tree Quiz",
+                "subject": "Unit E",
+                "topic": "B-Tree Indexing",
+                "difficulty": "medium",
+                "num_questions": 2,
+                "question_type": "true_false",
+            },
+        )
+        assert qgen.status_code == 200
+        q_data = qgen.json()
+        q_id = q_data["quiz"]["id"]
+        from app.models import QuizQuestion
+        q_rows = db.query(QuizQuestion).filter(QuizQuestion.quiz_id == q_id).all()
+        assert len(q_rows) == 2
+        sub = client.post(
+            f"/api/quiz/{q_id}/submit",
+            headers=hdr,
+            json={"answers": {str(q.id): q.correct_answer for q in q_rows}},
+        )
+        assert sub.status_code == 200
+
+        db.expire_all()
+        exact_tp = (
+            db.query(TopicProgress)
+            .filter(TopicProgress.user_id == uid, TopicProgress.topic_id == t_exact.id)
+            .first()
+        )
+        sibling_tp = (
+            db.query(TopicProgress)
+            .filter(TopicProgress.user_id == uid, TopicProgress.topic_id == t_sibling.id)
+            .first()
+        )
+        assert exact_tp is not None and exact_tp.mastery_score == 75.0
+        assert sibling_tp is not None and sibling_tp.mastery_score == 50.0
+        assert missed_id > 0
+

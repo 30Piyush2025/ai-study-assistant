@@ -1,7 +1,7 @@
 """Quiz Generator & Interactive Exam Attempt router with SQLite persistence."""
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models import (
@@ -65,6 +65,7 @@ def list_quizzes(
 ):
     quizzes = (
         db.query(Quiz)
+        .options(selectinload(Quiz.questions), selectinload(Quiz.attempts))
         .filter(Quiz.user_id == current_user.id)
         .order_by(Quiz.created_at.desc())
         .all()
@@ -179,10 +180,16 @@ def submit_quiz(
     user_tps = db.query(TopicProgress).filter(TopicProgress.user_id == current_user.id).all()
     for tag, st in graded["topic_breakdown"].items():
         pct = st["percentage"]
-        for tp in user_tps:
-            if tag.lower() in tp.topic_name.lower() or tp.topic_name.lower() in tag.lower() or tp.subject_name.lower() == quiz.subject.lower():
-                tp.mastery_score = round((tp.mastery_score + pct) / 2.0, 1) if tp.mastery_score > 0 else pct
-                tp.needs_revision = pct < 65.0
+        exact_matches = [
+            tp for tp in user_tps
+            if tag.lower() in tp.topic_name.lower() or tp.topic_name.lower() in tag.lower()
+        ]
+        targets = exact_matches or [
+            tp for tp in user_tps if tp.subject_name.lower() == quiz.subject.lower()
+        ]
+        for tp in targets:
+            tp.mastery_score = round((tp.mastery_score + pct) / 2.0, 1) if tp.mastery_score > 0 else pct
+            tp.needs_revision = pct < 65.0
 
     db.commit()
     db.refresh(attempt)

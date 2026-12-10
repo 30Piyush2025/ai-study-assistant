@@ -5,12 +5,12 @@ from pathlib import Path
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import UploadedDocument, User, UserSetting
+from app.models import DocumentChunk, UploadedDocument, User, UserSetting
 from app.schemas import DocumentRenameRequest, TextMaterialRequest, YouTubeMaterialRequest
 from app.security import (
     get_current_user,
@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api/documents", tags=["Documents & Materials"])
 settings = get_settings()
 
 
-def _serialize_doc(doc: UploadedDocument, include_text: bool = False) -> dict:
+def _serialize_doc(doc: UploadedDocument, include_text: bool = False, chunk_count: Optional[int] = None) -> dict:
     data = {
         "id": doc.id,
         "title": doc.title,
@@ -47,7 +47,7 @@ def _serialize_doc(doc: UploadedDocument, include_text: bool = False) -> dict:
         "ocr_used": doc.ocr_used,
         "status": doc.status,
         "metadata": doc.doc_metadata,
-        "chunk_count": len(doc.chunks),
+        "chunk_count": chunk_count if chunk_count is not None else len(doc.chunks),
         "created_at": doc.created_at.isoformat(),
     }
     if include_text:
@@ -87,8 +87,18 @@ def list_documents(
         .limit(limit)
         .all()
     )
+    chunk_counts: dict = {}
+    if docs:
+        doc_ids = [d.id for d in docs]
+        rows = (
+            db.query(DocumentChunk.document_id, func.count(DocumentChunk.id))
+            .filter(DocumentChunk.document_id.in_(doc_ids))
+            .group_by(DocumentChunk.document_id)
+            .all()
+        )
+        chunk_counts = {did: cnt for did, cnt in rows}
     return {
-        "documents": [_serialize_doc(d) for d in docs],
+        "documents": [_serialize_doc(d, chunk_count=chunk_counts.get(d.id, 0)) for d in docs],
         "total": total,
         "page": page,
         "limit": limit,
@@ -112,7 +122,7 @@ def get_document(
 
 
 @router.post("/upload")
-async def upload_documents(
+def upload_documents(
     files: List[UploadFile] = File(...),
     subject: str = Form("General"),
     db: Session = Depends(get_db),
@@ -126,7 +136,7 @@ async def upload_documents(
     safe_subject = sanitize_text(subject, 200) or "General"
 
     for upload in files:
-        raw_bytes = await upload.read()
+        raw_bytes = upload.file.read()
         ext = validate_uploaded_file(upload.filename or "file.pdf", upload.content_type, len(raw_bytes))
         safe_name = sanitize_filename(upload.filename or "document.pdf")
         stored_name = f"{secrets.token_hex(6)}_{safe_name}"

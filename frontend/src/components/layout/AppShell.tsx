@@ -108,7 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
     const fetchProviderStatus = (allowRetry: boolean) => {
       api
-        .get<UserSettingsData>("/api/settings")
+        .getCached<UserSettingsData>("settings", "/api/settings")
         .then((res) => {
           if (cancelled) return;
           setProviderOnline(true);
@@ -134,17 +134,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     fetchProviderStatus(true);
 
     api
-      .get<User>("/api/auth/me")
+      .getCached<User>("user", "/api/auth/me")
       .then((u) => {
         if (!cancelled) setUser(u);
       })
       .catch(() => {});
 
+    const onCacheChange = () => {
+      if (!cancelled) fetchProviderStatus(false);
+    };
+    window.addEventListener("session-cache-updated", onCacheChange);
+
     return () => {
       cancelled = true;
       if (retryTimer) clearTimeout(retryTimer);
+      window.removeEventListener("session-cache-updated", onCacheChange);
     };
-  }, [pathname, isPublic, router]);
+  }, [isPublic, router]);
 
   if (isPublic) {
     return <>{children}</>;
@@ -342,7 +348,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2.5">
             <Link
               href="/settings"
-              className="hidden items-center gap-2 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15 sm:flex"
+              className="flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1.5 text-[11px] font-semibold text-primary transition-colors hover:bg-primary/15 sm:gap-2 sm:px-3 sm:text-xs"
             >
               <span
                 className={cn(
@@ -350,7 +356,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   providerOnline ? "animate-pulse bg-teal-500" : "bg-rose-500"
                 )}
               />
-              <span>{providerLabel}</span>
+              <span className="max-w-[115px] truncate sm:max-w-none">{providerLabel}</span>
             </Link>
 
             <button

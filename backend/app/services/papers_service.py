@@ -330,26 +330,34 @@ def _fetch_url_safely(raw_url: str, max_bytes: int) -> Tuple[str, str, bytes]:
     with httpx.Client(timeout=30.0, follow_redirects=False) as client:
         for _ in range(6):
             _is_safe_http_url(current_url)
-            resp = client.get(current_url, headers=headers)
-            if resp.status_code in (301, 302, 303, 307, 308):
-                loc = resp.headers.get("location")
-                if not loc:
-                    break
-                current_url = urllib.parse.urljoin(current_url, loc.strip())
-                continue
-            if resp.status_code >= 400:
-                raise HTTPException(
-                    status_code=422,
-                    detail=f"Source site returned HTTP {resp.status_code}. Please open the link in a new tab or upload the PDF manually.",
-                )
-            content = resp.content
-            if len(content) > max_bytes:
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"Remote file exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit.",
-                )
-            content_type = (resp.headers.get("content-type") or "").lower()
-            return current_url, content_type, content
+            with client.stream("GET", current_url, headers=headers) as resp:
+                if resp.status_code in (301, 302, 303, 307, 308):
+                    loc = resp.headers.get("location")
+                    if not loc:
+                        break
+                    current_url = urllib.parse.urljoin(current_url, loc.strip())
+                    continue
+                if resp.status_code >= 400:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Source site returned HTTP {resp.status_code}. Please open the link in a new tab or upload the PDF manually.",
+                    )
+                cl = resp.headers.get("content-length")
+                if cl and cl.isdigit() and int(cl) > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"Remote file exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit.",
+                    )
+                buf = bytearray()
+                for chunk in resp.iter_bytes(65536):
+                    buf.extend(chunk)
+                    if len(buf) > max_bytes:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"Remote file exceeds {settings.MAX_UPLOAD_SIZE_MB} MB limit.",
+                        )
+                content_type = (resp.headers.get("content-type") or "").lower()
+                return current_url, content_type, bytes(buf)
 
     raise HTTPException(status_code=422, detail="Too many redirects while fetching the exam paper URL.")
 

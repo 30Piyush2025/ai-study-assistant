@@ -3,7 +3,6 @@
 import logging
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
-from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
 
@@ -36,8 +35,12 @@ engine_kwargs = {
     "connect_args": connect_args,
     "pool_pre_ping": True,
 }
-if is_supavisor_tx:
-    engine_kwargs["poolclass"] = NullPool
+if not is_sqlite:
+    engine_kwargs.update({
+        "pool_size": 5,
+        "max_overflow": 5,
+        "pool_recycle": 180,
+    })
 
 engine = create_engine(DATABASE_URL, **engine_kwargs)
 

@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 
@@ -121,14 +122,22 @@ class AIProviderService:
         payload: Dict[str, Any],
         timeout: Optional[float] = None,
         model: Optional[str] = None,
+        retries: int = 2,
     ) -> httpx.Response:
-        """POST to Gemini REST endpoint with automatic AI Studio -> Vertex Express fallback for AQ. keys."""
+        """POST to Gemini REST endpoint with automatic AI Studio -> Vertex Express fallback and 503/429 backoff."""
         endpoints = self.gemini_endpoints(action, model=model)
         req_timeout = timeout if timeout is not None else settings.AI_REQUEST_TIMEOUT
         first_err_resp: Optional[httpx.Response] = None
         with httpx.Client(timeout=req_timeout) as client:
             for idx, url in enumerate(endpoints):
-                resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+                resp: Optional[httpx.Response] = None
+                for attempt in range(retries + 1):
+                    resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
+                    if resp.status_code in (429, 503) and attempt < retries:
+                        time.sleep(1.2 * (attempt + 1))
+                        continue
+                    break
+                assert resp is not None
                 if resp.status_code == 200:
                     return resp
                 if resp.status_code in (401, 403, 404) and idx < len(endpoints) - 1:
@@ -145,6 +154,7 @@ class AIProviderService:
         json_mode: bool = False,
         disable_thinking: bool = False,
         max_output_tokens: Optional[int] = None,
+        media_resolution: Optional[str] = None,
     ) -> Dict[str, Any]:
         cfg: Dict[str, Any] = {"temperature": temperature}
         if json_mode:
@@ -153,6 +163,8 @@ class AIProviderService:
             cfg["maxOutputTokens"] = max_output_tokens
         if disable_thinking and self.gemini_model.startswith("gemini-2.5"):
             cfg["thinkingConfig"] = {"thinkingBudget": 0}
+        if media_resolution:
+            cfg["mediaResolution"] = media_resolution
         return cfg
 
     def active_provider_info(self) -> Dict[str, Any]:
@@ -226,7 +238,14 @@ class AIProviderService:
         headers = {"Authorization": f"Bearer {self.groq_key}", "Content-Type": "application/json"}
         try:
             with httpx.Client(timeout=settings.AI_REQUEST_TIMEOUT) as client:
-                resp = client.post(url, headers=headers, json=payload)
+                resp: Optional[httpx.Response] = None
+                for attempt in range(3):
+                    resp = client.post(url, headers=headers, json=payload)
+                    if resp.status_code in (429, 503) and attempt < 2:
+                        time.sleep(1.2 * (attempt + 1))
+                        continue
+                    break
+            assert resp is not None
             if resp.status_code == 429:
                 raise AIProviderError("Groq API rate limit exceeded. Please retry shortly.")
             if resp.status_code >= 400:
@@ -296,7 +315,7 @@ class AIProviderService:
         batch_url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.embedding_model}:batchEmbedContents"
         model_ref = f"models/{self.embedding_model}"
         try:
-            with httpx.Client(timeout=30.0) as client:
+            with httpx.Client(timeout=20.0) as client:
                 for start in range(0, len(texts), 50):
                     batch = texts[start : start + 50]
                     requests_payload = [
@@ -306,12 +325,18 @@ class AIProviderService:
                         }
                         for txt in batch
                     ]
-                    resp = client.post(
-                        batch_url,
-                        headers={"x-goog-api-key": self.gemini_key},
-                        json={"requests": requests_payload},
-                    )
-                    if resp.status_code != 200:
+                    resp: Optional[httpx.Response] = None
+                    for attempt in range(2):
+                        resp = client.post(
+                            batch_url,
+                            headers={"x-goog-api-key": self.gemini_key},
+                            json={"requests": requests_payload},
+                        )
+                        if resp.status_code in (429, 503) and attempt == 0:
+                            time.sleep(1.0)
+                            continue
+                        break
+                    if resp is None or resp.status_code != 200:
                         return None
                     embeddings = resp.json().get("embeddings") or []
                     if len(embeddings) != len(batch):
@@ -555,7 +580,7 @@ class AIProviderService:
                 with httpx.Client(timeout=10.0) as client:
                     resp = client.post(url, headers={"x-goog-api-key": self.gemini_key}, json=payload)
             else:
-                resp = self._post_gemini("generateContent", payload, timeout=10.0, model=model_name)
+                resp = self._post_gemini("generateContent", payload, timeout=10.0, model=model_name, retries=0)
                 url = str(resp.url)
             msg = "" if resp.status_code == 200 else _extract_error_message(resp)
             return model_name, resp.status_code, msg, url

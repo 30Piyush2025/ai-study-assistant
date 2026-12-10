@@ -29,20 +29,25 @@ def get_progress_analytics(
 ):
     today = date.today()
     subjects = db.query(Subject).filter(Subject.user_id == current_user.id).all()
+    all_subj_topics = (
+        db.query(Unit.subject_id, Topic.is_completed)
+        .join(Topic, Topic.unit_id == Unit.id)
+        .filter(Topic.user_id == current_user.id)
+        .all()
+    )
+    topics_by_subj: dict = {}
+    for sid, is_comp in all_subj_topics:
+        st = topics_by_subj.setdefault(sid, [0, 0])
+        st[0] += 1
+        if is_comp:
+            st[1] += 1
 
     subject_progress = []
     total_topics = 0
     completed_topics = 0
 
     for subj in subjects:
-        subj_topics = (
-            db.query(Topic)
-            .join(Unit, Topic.unit_id == Unit.id)
-            .filter(Unit.subject_id == subj.id)
-            .all()
-        )
-        t_cnt = len(subj_topics)
-        c_cnt = sum(1 for t in subj_topics if t.is_completed)
+        t_cnt, c_cnt = topics_by_subj.get(subj.id, [0, 0])
         total_topics += t_cnt
         completed_topics += c_cnt
         subject_progress.append({

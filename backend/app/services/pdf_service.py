@@ -3,8 +3,9 @@
 import logging
 import math
 import re
+import threading
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, BinaryIO, Dict, List, Tuple, Union
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -24,6 +25,7 @@ CONTENT_W = PAGE_W - MARGIN_LEFT - MARGIN_RIGHT
 TOP_Y = PAGE_H - 54
 BOTTOM_Y = 54
 
+_FONT_LOCK = threading.Lock()
 _FONTS_REGISTERED = False
 HAND_FONT_BODY = "Helvetica"
 HAND_FONT_HEAD = "Helvetica-Bold"
@@ -34,25 +36,29 @@ def _ensure_fonts() -> Tuple[str, str]:
     if _FONTS_REGISTERED:
         return HAND_FONT_BODY, HAND_FONT_HEAD
 
-    fonts_dir = Path(settings.FONTS_DIR)
-    patrick = fonts_dir / "PatrickHand-Regular.ttf"
-    caveat = fonts_dir / "Caveat.ttf"
+    with _FONT_LOCK:
+        if _FONTS_REGISTERED:
+            return HAND_FONT_BODY, HAND_FONT_HEAD
 
-    try:
-        if patrick.exists() and patrick.stat().st_size > 10000:
-            pdfmetrics.registerFont(TTFont("PatrickHand", str(patrick)))
-            HAND_FONT_BODY = "PatrickHand"
-        if caveat.exists() and caveat.stat().st_size > 10000:
-            pdfmetrics.registerFont(TTFont("Caveat", str(caveat)))
-            HAND_FONT_HEAD = "Caveat"
-        elif HAND_FONT_BODY == "PatrickHand":
-            HAND_FONT_HEAD = "PatrickHand"
-    except Exception as exc:
-        logger.warning("Failed to register TTF handwriting fonts, using built-in fallback: %s", exc)
-        HAND_FONT_BODY = "Helvetica"
-        HAND_FONT_HEAD = "Helvetica-Bold"
+        fonts_dir = Path(settings.FONTS_DIR)
+        patrick = fonts_dir / "PatrickHand-Regular.ttf"
+        caveat = fonts_dir / "Caveat.ttf"
 
-    _FONTS_REGISTERED = True
+        try:
+            if patrick.exists() and patrick.stat().st_size > 10000:
+                pdfmetrics.registerFont(TTFont("PatrickHand", str(patrick)))
+                HAND_FONT_BODY = "PatrickHand"
+            if caveat.exists() and caveat.stat().st_size > 10000:
+                pdfmetrics.registerFont(TTFont("Caveat", str(caveat)))
+                HAND_FONT_HEAD = "Caveat"
+            elif HAND_FONT_BODY == "PatrickHand":
+                HAND_FONT_HEAD = "PatrickHand"
+        except Exception as exc:
+            logger.warning("Failed to register TTF handwriting fonts, using built-in fallback: %s", exc)
+            HAND_FONT_BODY = "Helvetica"
+            HAND_FONT_HEAD = "Helvetica-Bold"
+
+        _FONTS_REGISTERED = True
     return HAND_FONT_BODY, HAND_FONT_HEAD
 
 
@@ -147,7 +153,7 @@ def _draw_paper_background(
 
     if effective_paper == "dotted":
         c.setFillColor(colors.HexColor("#cbd5e1") if note_style == "style_dotted_technical" else colors.HexColor("#d6ccc2"))
-        step = 18
+        step = 24
         x = 28
         while x <= PAGE_W - 28:
             y = 42
@@ -414,10 +420,10 @@ def _draw_mindmap(
 
 def render_handwritten_notes_pdf(
     note_data: Dict[str, Any],
-    output_path: str,
+    output_path: Union[str, BinaryIO],
     paper_style: str = "ruled",
     ink_color: str = "blue",
-) -> str:
+) -> Union[str, BinaryIO]:
     """Render structured handwritten notes into a realistic multi-page PDF."""
     body_font, head_font = _ensure_fonts()
     style_raw = str(note_data.get("note_style") or "").strip()
@@ -634,11 +640,12 @@ def render_handwritten_notes_pdf(
 
         y -= 8
 
-    # Formulas Box
+    # Formulas Box (paginated safely in groups of 10)
     formulas = note_data.get("formulas") or []
-    if formulas:
-        ensure_space(34 + len(formulas) * 24)
-        box_h = 28 + len(formulas) * 24
+    for f_start in range(0, len(formulas), 10):
+        chunk_fm = formulas[f_start : f_start + 10]
+        box_h = 28 + len(chunk_fm) * 24
+        ensure_space(box_h + 12)
         c.saveState()
         c.setFillColor(colors.HexColor("#eef2ff"))
         c.setStrokeColor(ink["box_border"])
@@ -646,9 +653,9 @@ def render_handwritten_notes_pdf(
         c.roundRect(MARGIN_LEFT, y - box_h + 10, CONTENT_W, box_h, 6, stroke=1, fill=1)
         c.setFillColor(ink["heading"])
         c.setFont(head_font, 15)
-        c.drawString(MARGIN_LEFT + 10, y - 10, "Key Formulas & Relations")
+        c.drawString(MARGIN_LEFT + 10, y - 10, "Key Formulas & Relations" if f_start == 0 else "Key Formulas (cont.)")
         fy = y - 30
-        for fm in formulas:
+        for fm in chunk_fm:
             c.setFillColor(ink["primary"])
             c.setFont(body_font, 10.5)
             c.drawString(MARGIN_LEFT + 14, fy, f"* {fm.get('name', 'Formula')}: {fm.get('formula', '')}"[:82])

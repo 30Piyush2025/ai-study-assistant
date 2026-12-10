@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.models import StudySchedule, TopicProgress, User
@@ -42,7 +42,11 @@ def get_schedule(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    q = db.query(StudySchedule).filter(StudySchedule.user_id == current_user.id)
+    q = (
+        db.query(StudySchedule)
+        .options(joinedload(StudySchedule.topic))
+        .filter(StudySchedule.user_id == current_user.id)
+    )
     if syllabus_id is not None:
         q = q.filter(StudySchedule.syllabus_id == syllabus_id)
     if start_date is not None:

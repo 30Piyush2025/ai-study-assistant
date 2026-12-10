@@ -53,8 +53,8 @@ def _apply_sm2(card: Flashcard, quality: int) -> None:
     card.next_review_at = now + timedelta(days=interval)
 
 
-def _serialize_card(card: Flashcard) -> dict:
-    now = datetime.now(timezone.utc)
+def _serialize_card(card: Flashcard, now: Optional[datetime] = None) -> dict:
+    ref_now = now or datetime.now(timezone.utc)
     return {
         "id": card.id,
         "document_id": card.document_id,
@@ -70,7 +70,7 @@ def _serialize_card(card: Flashcard) -> dict:
         "interval_days": int(card.interval_days or 0),
         "repetitions": int(card.repetitions or 0),
         "next_review_at": card.next_review_at.isoformat() if card.next_review_at else None,
-        "is_due": _is_card_due(card, now),
+        "is_due": _is_card_due(card, ref_now),
         "created_at": card.created_at.isoformat(),
     }
 
@@ -91,21 +91,21 @@ def list_flashcards(
         q = q.filter(Flashcard.status == status)
     if difficulty in ("easy", "medium", "hard"):
         q = q.filter(Flashcard.difficulty == difficulty)
-    cards = q.order_by(Flashcard.created_at.desc()).all()
+    all_cards = q.order_by(Flashcard.created_at.desc()).all()
     now = datetime.now(timezone.utc)
-    if due_only:
-        cards = [c for c in cards if _is_card_due(c, now)]
 
-    known = sum(1 for c in cards if c.status == "known")
-    need_rev = sum(1 for c in cards if c.status == "need_revision")
-    due_count = sum(1 for c in cards if _is_card_due(c, now))
+    known = sum(1 for c in all_cards if c.status == "known")
+    need_rev = sum(1 for c in all_cards if c.status == "need_revision")
+    due_count = sum(1 for c in all_cards if _is_card_due(c, now))
+
+    cards = [c for c in all_cards if _is_card_due(c, now)] if due_only else all_cards
     return {
-        "flashcards": [_serialize_card(c) for c in cards],
+        "flashcards": [_serialize_card(c, now=now) for c in cards],
         "stats": {
-            "total": len(cards),
+            "total": len(all_cards),
             "known": known,
             "need_revision": need_rev,
-            "new": len(cards) - known - need_rev,
+            "new": len(all_cards) - known - need_rev,
             "due": due_count,
         },
     }
@@ -156,12 +156,20 @@ def create_flashcards(
         )
         db.add(card)
         created.append(card)
+    db.flush()
+    created_ids = [c.id for c in created]
     db.commit()
-    for c in created:
-        db.refresh(c)
-
+    reloaded = (
+        db.query(Flashcard)
+        .filter(Flashcard.id.in_(created_ids))
+        .order_by(Flashcard.id.asc())
+        .all()
+        if created_ids
+        else []
+    )
+    now = datetime.now(timezone.utc)
     return {
-        "flashcards": [_serialize_card(c) for c in created],
+        "flashcards": [_serialize_card(c, now=now) for c in reloaded],
         "provider": provider,
         "provider_note": provider_note,
     }

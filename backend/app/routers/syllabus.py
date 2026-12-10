@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.database import get_db
 from app.models import Subject, Syllabus, Topic, TopicProgress, Unit, User, UserSetting
@@ -106,7 +106,7 @@ def _persist_syllabus_tree(
     ]
     if progress_rows:
         db.add_all(progress_rows)
-    db.commit()
+    db.flush()
     summary = generate_deterministic_schedule(
         db=db,
         user_id=user.id,
@@ -167,6 +167,11 @@ def list_syllabi(
 ):
     rows = (
         db.query(Syllabus)
+        .options(
+            selectinload(Syllabus.subjects)
+            .selectinload(Subject.units)
+            .selectinload(Unit.topics)
+        )
         .filter(Syllabus.user_id == current_user.id)
         .order_by(Syllabus.created_at.desc())
         .all()
@@ -216,7 +221,7 @@ def create_syllabus(
 
 
 @router.post("/upload-pdf")
-async def upload_syllabus_pdf(
+def upload_syllabus_pdf(
     file: UploadFile = File(...),
     title: str = Form(...),
     exam_date: date = Form(...),
@@ -225,7 +230,7 @@ async def upload_syllabus_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    raw_bytes = await file.read()
+    raw_bytes = file.file.read()
     ext = validate_uploaded_file(file.filename or "syllabus.pdf", file.content_type, len(raw_bytes))
     if ext != ".pdf":
         raise HTTPException(status_code=400, detail="Syllabus upload expects a PDF file.")

@@ -85,7 +85,7 @@ export default function ExamPapersPage() {
   const [activeSearch, setActiveSearch] = useState<PaperSearchRecord | null>(null);
   const [providerNote, setProviderNote] = useState<string | null>(null);
 
-  const [importingUrl, setImportingUrl] = useState<string | null>(null);
+  const [importingUrls, setImportingUrls] = useState<Record<string, boolean>>({});
   const [importedByUrl, setImportedByUrl] = useState<Record<string, PaperImportResult>>({});
   const [creatingPack, setCreatingPack] = useState<"quiz" | "notes" | null>(null);
 
@@ -146,7 +146,8 @@ export default function ExamPapersPage() {
   };
 
   const handleImportUrl = async (url: string, title: string) => {
-    setImportingUrl(url);
+    if (importingUrls[url]) return;
+    setImportingUrls((prev) => ({ ...prev, [url]: true }));
     try {
       const res = await api.post<PaperImportResult>("/api/papers/import", {
         url,
@@ -164,7 +165,7 @@ export default function ExamPapersPage() {
     } catch (err) {
       toast(err instanceof Error ? err.message : "Could not import this link", "error");
     } finally {
-      setImportingUrl(null);
+      setImportingUrls((prev) => ({ ...prev, [url]: false }));
     }
   };
 
@@ -382,7 +383,7 @@ export default function ExamPapersPage() {
 
                 {activeSearch.papers.map((paper, idx) => {
                   const imported = importedByUrl[paper.url];
-                  const isBusy = importingUrl === paper.url;
+                  const isBusy = !!importingUrls[paper.url];
 
                   return (
                     <Card key={`${paper.url}-${idx}`} className="p-4">
@@ -470,7 +471,7 @@ export default function ExamPapersPage() {
                                 key={`${pdf.url}-${pIdx}`}
                                 type="button"
                                 onClick={() => handleImportUrl(pdf.url, pdf.title)}
-                                disabled={importingUrl === pdf.url}
+                                disabled={!!importingUrls[pdf.url]}
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-primary/10"
                               >
                                 <FileText className="h-3 w-3" />

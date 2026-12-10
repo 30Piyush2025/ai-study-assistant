@@ -48,7 +48,7 @@ export default function VideoLecturesPage() {
   useEffect(() => {
     loadVideos();
     api
-      .get<UserSettingsData>("/api/settings")
+      .getCached<UserSettingsData>("settings", "/api/settings")
       .then((s) => setHasGeminiKey(Boolean(s.has_gemini_key)))
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,10 +88,11 @@ export default function VideoLecturesPage() {
         subject: subject || "General",
         text: pasteText.trim(),
       });
-      toast("Lecture transcript saved! Go to Notes or Materials to generate study notes.", "success");
+      toast("Lecture transcript saved! Added to your list and ready for Notes & Quizzes.", "success");
       setPasteTitle("");
       setPasteText("");
       setShowPasteFallback(false);
+      loadVideos();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to save pasted transcript", "error");
     } finally {

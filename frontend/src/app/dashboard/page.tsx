@@ -45,17 +45,22 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<number | null>(null);
 
-  const loadDashboard = () => {
-    setLoading(true);
+  const loadDashboard = (silent = false) => {
+    if (!silent) setLoading(true);
     api
       .get<DashboardData>("/api/dashboard")
       .then((res) => {
         setData(res);
         setError(null);
       })
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setLoading(false));
+      .catch((err: Error) => {
+        if (!silent) setError(err.message);
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   };
 
   useEffect(() => {
@@ -67,16 +72,32 @@ export default function DashboardPage() {
   }, [router]);
 
   const toggleScheduleDone = async (id: number, currentStatus: string) => {
+    if (togglingId === id) return;
     const nextStatus = currentStatus === "completed" ? "pending" : "completed";
+    setTogglingId(id);
+    // Optimistically reflect status without wiping page to skeleton
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            today_schedule: prev.today_schedule.map((s) =>
+              s.id === id ? { ...s, status: nextStatus } : s
+            ),
+          }
+        : prev
+    );
     try {
       await api.patch(`/api/schedule/${id}`, { status: nextStatus });
       toast(
         nextStatus === "completed" ? "Study session marked completed!" : "Marked pending.",
         "success"
       );
-      loadDashboard();
+      loadDashboard(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to update session", "error");
+      loadDashboard(true);
+    } finally {
+      setTogglingId(null);
     }
   };
 
@@ -99,7 +120,7 @@ export default function DashboardPage() {
         icon={<Sparkles className="h-6 w-6" />}
         title="Unable to connect to Backend API"
         description={error || "Start the FastAPI backend on port 8000 and refresh this page."}
-        action={<Button onClick={loadDashboard}>Retry Connection</Button>}
+        action={<Button onClick={() => loadDashboard(false)}>Retry Connection</Button>}
       />
     );
   }

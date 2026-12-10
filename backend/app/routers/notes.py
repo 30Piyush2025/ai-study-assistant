@@ -1,5 +1,6 @@
 """AI Handwritten Notes Generator router: generate, edit, regenerate, library, and PDF export."""
 
+import io
 import secrets
 from pathlib import Path
 
@@ -61,7 +62,7 @@ def _serialize_note(note: GeneratedNote) -> dict:
         "options": opts,
         "structured_content": sc,
         "storage_key": note.storage_key,
-        "has_pdf": bool(note.storage_key or (note.pdf_path and Path(note.pdf_path).exists())),
+        "has_pdf": bool(note.storage_key) or bool(note.pdf_path and Path(note.pdf_path).exists()),
         "created_at": note.created_at.isoformat(),
         "updated_at": note.updated_at.isoformat(),
     }
@@ -73,14 +74,14 @@ def _serialize_note(note: GeneratedNote) -> dict:
 def _build_pdf_for_note(note: GeneratedNote) -> str:
     safe_slug = "".join(ch if ch.isalnum() else "_" for ch in note.title[:36]).strip("_") or "study_notes"
     filename = f"notes_{note.id}_{safe_slug}.pdf"
-    temp_path = str(Path(settings.GENERATED_PDF_DIR) / filename)
+    buf = io.BytesIO()
     render_handwritten_notes_pdf(
         note_data=note.structured_content,
-        output_path=temp_path,
+        output_path=buf,
         paper_style=note.paper_style,
         ink_color=note.ink_color,
     )
-    pdf_bytes = Path(temp_path).read_bytes()
+    pdf_bytes = buf.getvalue()
     storage_key, local_vault_path = supabase_service.save_bytes(
         user_uuid=str(note.user_id),
         category="generated_pdfs",
@@ -88,7 +89,6 @@ def _build_pdf_for_note(note: GeneratedNote) -> str:
         data=pdf_bytes,
         content_type="application/pdf",
     )
-    Path(temp_path).unlink(missing_ok=True)
     note.storage_key = storage_key
     note.pdf_path = local_vault_path
     return local_vault_path
@@ -256,7 +256,9 @@ def regenerate_note(
         source_text = "\n".join(
             f"{s.get('heading', '')}. {s.get('summary', '')} {' '.join(s.get('key_points', []))}"
             for s in secs
-        )
+        ).strip()
+    if len(source_text.strip()) < 20:
+        raise HTTPException(status_code=400, detail="Source material is too short to regenerate notes.")
 
     opts = _extract_note_options(payload)
     resolved_title = sanitize_text(payload.title or "", 255) or note.title

@@ -53,6 +53,12 @@ export default function QuizPage() {
   const [reviewFilter, setReviewFilter] = useState<"all" | "wrong">("all");
   const [timerMinutes, setTimerMinutes] = useState("10");
   const [generating, setGenerating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadQuizzes = async () => {
+    const qRes = await api.get<{ quizzes: Quiz[] }>("/api/quiz");
+    setQuizzes(qRes.quizzes);
+  };
 
   const loadData = async () => {
     try {
@@ -148,7 +154,7 @@ export default function QuizPage() {
         timer_minutes: Number(timerMinutes),
       });
       toast("Quiz generated!", "success");
-      await loadData();
+      await loadQuizzes();
       startQuiz(res.quiz);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Quiz generation failed", "error");
@@ -158,7 +164,8 @@ export default function QuizPage() {
   };
 
   const handleSubmit = async () => {
-    if (!activeQuiz) return;
+    if (!activeQuiz || submitting) return;
+    setSubmitting(true);
     try {
       const res = await api.post<QuizSubmitResult>(`/api/quiz/${activeQuiz.id}/submit`, {
         answers,
@@ -166,9 +173,12 @@ export default function QuizPage() {
       });
       setResult(res);
       toast(`Quiz submitted! Score: ${res.score}/${res.total_questions} (${res.percentage}%)`, "success");
-      await loadData();
+      await loadQuizzes();
     } catch (err) {
+      autoSubmittedRef.current = false;
       toast(err instanceof Error ? err.message : "Submission failed", "error");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -176,7 +186,7 @@ export default function QuizPage() {
     try {
       await api.del(`/api/quiz/${id}`);
       if (activeQuiz?.id === id) setActiveQuiz(null);
-      await loadData();
+      await loadQuizzes();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to delete quiz", "error");
     }
@@ -538,8 +548,8 @@ export default function QuizPage() {
                     Next <ArrowRight className="h-4 w-4" />
                   </Button>
                 ) : (
-                  <Button variant="primary" onClick={handleSubmit}>
-                    Submit Quiz
+                  <Button variant="primary" onClick={handleSubmit} disabled={submitting}>
+                    {submitting ? "Submitting..." : "Submit Quiz"}
                   </Button>
                 )}
               </div>

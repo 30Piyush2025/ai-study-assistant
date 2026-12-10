@@ -113,6 +113,8 @@ export default function NotesStudioPage() {
   const [library, setLibrary] = useState<GeneratedNoteSummary[]>([]);
   const [activeNote, setActiveNote] = useState<GeneratedNoteSummary | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   // Customization controls
   const [documentId, setDocumentId] = useState<string>("");
@@ -152,6 +154,15 @@ export default function NotesStudioPage() {
         (typeof optCustom === "string" ? optCustom : "") ||
         ""
     );
+  };
+
+  const loadNotesOnly = async () => {
+    try {
+      const notesRes = await api.get<{ notes: GeneratedNoteSummary[] }>("/api/notes");
+      setLibrary(notesRes.notes);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Failed to refresh notes library", "error");
+    }
   };
 
   const loadAll = async () => {
@@ -218,7 +229,7 @@ export default function NotesStudioPage() {
       } else {
         toast("Handwritten notebook notes & PDF generated!", "success");
       }
-      await loadAll();
+      await loadNotesOnly();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to generate notes", "error");
     } finally {
@@ -227,7 +238,7 @@ export default function NotesStudioPage() {
   };
 
   const handleRegenerate = async () => {
-    if (!activeNote) return;
+    if (!activeNote || generating) return;
     setGenerating(true);
     try {
       const res = await api.post<{
@@ -241,7 +252,7 @@ export default function NotesStudioPage() {
       } else {
         toast("Notes regenerated with updated settings!", "success");
       }
-      await loadAll();
+      await loadNotesOnly();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Regeneration failed", "error");
     } finally {
@@ -250,13 +261,16 @@ export default function NotesStudioPage() {
   };
 
   const handleDownloadPdf = async () => {
-    if (!activeNote) return;
+    if (!activeNote || downloadingPdf) return;
+    setDownloadingPdf(true);
     try {
       const safeName = `${activeNote.title.replace(/[^a-z0-9]/gi, "_").slice(0, 40)}.pdf`;
       await api.downloadBlob(`/api/notes/${activeNote.id}/pdf`, safeName);
       toast("Downloading handwritten PDF...", "success");
     } catch (err) {
       toast(err instanceof Error ? err.message : "PDF download failed", "error");
+    } finally {
+      setDownloadingPdf(false);
     }
   };
 
@@ -268,7 +282,8 @@ export default function NotesStudioPage() {
   };
 
   const saveEdit = async () => {
-    if (!activeNote || !editDraft) return;
+    if (!activeNote || !editDraft || savingEdit) return;
+    setSavingEdit(true);
     try {
       const res = await api.put<{ note: GeneratedNoteSummary }>(`/api/notes/${activeNote.id}`, {
         title: editTitle,
@@ -279,9 +294,11 @@ export default function NotesStudioPage() {
       setActiveNote(res.note);
       setEditMode(false);
       toast("Saved edited notes & updated PDF!", "success");
-      await loadAll();
+      await loadNotesOnly();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to save edits", "error");
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -290,7 +307,7 @@ export default function NotesStudioPage() {
       await api.del(`/api/notes/${id}`);
       toast("Note deleted from library.", "info");
       if (activeNote?.id === id) setActiveNote(null);
-      await loadAll();
+      await loadNotesOnly();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Delete failed", "error");
     }
@@ -752,10 +769,10 @@ export default function NotesStudioPage() {
               <div className="flex flex-wrap gap-2">
                 {editMode ? (
                   <>
-                    <Button size="sm" onClick={saveEdit}>
-                      <Save className="h-3.5 w-3.5" /> Save & Rebuild PDF
+                    <Button size="sm" onClick={saveEdit} disabled={savingEdit}>
+                      <Save className="h-3.5 w-3.5" /> {savingEdit ? "Saving..." : "Save & Rebuild PDF"}
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => setEditMode(false)}>
+                    <Button size="sm" variant="outline" onClick={() => setEditMode(false)} disabled={savingEdit}>
                       Cancel
                     </Button>
                   </>
@@ -765,10 +782,10 @@ export default function NotesStudioPage() {
                       <Edit3 className="h-3.5 w-3.5" /> Edit Notes
                     </Button>
                     <Button size="sm" variant="outline" onClick={handleRegenerate} disabled={generating}>
-                      <RefreshCw className="h-3.5 w-3.5" /> Regenerate
+                      <RefreshCw className="h-3.5 w-3.5" /> {generating ? "Regenerating..." : "Regenerate"}
                     </Button>
-                    <Button size="sm" onClick={handleDownloadPdf}>
-                      <Download className="h-3.5 w-3.5" /> Download PDF
+                    <Button size="sm" onClick={handleDownloadPdf} disabled={downloadingPdf}>
+                      <Download className="h-3.5 w-3.5" /> {downloadingPdf ? "Preparing PDF..." : "Download PDF"}
                     </Button>
                   </>
                 )}
@@ -941,13 +958,13 @@ export default function NotesStudioPage() {
               /* Realistic Notebook Sheet */
               <div
                 className={cn(
-                  "relative overflow-hidden rounded-2xl border border-amber-200/70 p-6 pl-20 shadow-xl sm:p-10 sm:pl-24",
+                  "relative overflow-hidden rounded-2xl border border-amber-200/70 p-5 pl-6 shadow-xl sm:p-10 sm:pl-24",
                   paperClass,
                   inkTextClass
                 )}
               >
                 {/* Spiral Notebook Holes */}
-                <div className="pointer-events-none absolute inset-y-6 left-4 flex flex-col justify-between">
+                <div className="pointer-events-none absolute inset-y-6 left-4 hidden flex-col justify-between sm:flex">
                   {Array.from({ length: 14 }).map((_, i) => (
                     <span
                       key={i}

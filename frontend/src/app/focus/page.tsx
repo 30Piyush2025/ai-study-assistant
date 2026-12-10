@@ -148,22 +148,21 @@ export default function FocusStudioPage() {
 
   useEffect(() => {
     if (!running) return;
+    const targetEndMs = Date.now() + secondsLeft * 1000;
     const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          setRunning(false);
-          playChime();
-          toast(
-            mode === "focus"
-              ? "Deep Focus sprint complete! Click 'Save Session to Progress Tracker' to log it."
-              : "Break complete! Ready for your next focus sprint.",
-            "success"
-          );
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      const rem = Math.max(0, Math.ceil((targetEndMs - Date.now()) / 1000));
+      setSecondsLeft(rem);
+      if (rem <= 0) {
+        setRunning(false);
+        playChime();
+        toast(
+          mode === "focus"
+            ? "Deep Focus sprint complete! Click 'Save Session to Progress Tracker' to log it."
+            : "Break complete! Ready for your next focus sprint.",
+          "success"
+        );
+      }
+    }, 500);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running, mode]);
@@ -175,11 +174,14 @@ export default function FocusStudioPage() {
   };
 
   const handleSaveSession = async () => {
+    if (saving) return;
     const totalSecs = MODE_CONFIG[mode].minutes * 60;
-    const elapsedMins = Math.max(
-      1,
-      Math.round((totalSecs - secondsLeft) / 60) || MODE_CONFIG[mode].minutes
-    );
+    const elapsedSecs = totalSecs - secondsLeft;
+    if (elapsedSecs < 30 && running === false && secondsLeft === totalSecs) {
+      toast("Start the focus timer first (or wait at least 30s) before saving.", "info");
+      return;
+    }
+    const elapsedMins = Math.max(1, Math.round(elapsedSecs / 60));
     setSaving(true);
     try {
       await api.post("/api/progress/session", {

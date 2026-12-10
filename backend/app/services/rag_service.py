@@ -78,19 +78,25 @@ def index_document_chunks(
 
     db.commit()
 
-    # Sync pgvector embedding_vec column when running on Supabase PostgreSQL
+    # Batch sync pgvector embedding_vec column when running on Supabase PostgreSQL
     if db.bind is not None and db.bind.dialect.name == "postgresql":
-        for row, emb in chunk_rows:
-            if emb:
-                vec_literal = "[" + ",".join(f"{float(v):.7f}" for v in emb) + "]"
-                try:
-                    db.execute(
-                        text("UPDATE document_chunks SET embedding_vec = CAST(:vec AS vector) WHERE id = :cid"),
-                        {"vec": vec_literal, "cid": row.id},
-                    )
-                except Exception:
-                    break
-        db.commit()
+        updates = [
+            {
+                "vec": "[" + ",".join(f"{float(v):.7f}" for v in emb) + "]",
+                "cid": row.id,
+            }
+            for row, emb in chunk_rows
+            if emb
+        ]
+        if updates:
+            try:
+                db.execute(
+                    text("UPDATE document_chunks SET embedding_vec = CAST(:vec AS vector) WHERE id = :cid"),
+                    updates,
+                )
+                db.commit()
+            except Exception:
+                db.rollback()
 
     index_file = Path(settings.VECTOR_INDEX_DIR) / f"{document.user_id}_doc_{document.id}.json"
     index_file.write_text(json.dumps({"document_id": document.id, "user_id": str(document.user_id), "chunks": stored_records}), encoding="utf-8")

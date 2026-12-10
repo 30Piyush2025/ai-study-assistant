@@ -54,6 +54,9 @@ export default function ProgressPage() {
   const [pomodoroMode, setPomodoroMode] = useState<"focus" | "break">("focus");
   const [pomodoroRunning, setPomodoroRunning] = useState(false);
   const [pomodoroSeconds, setPomodoroSeconds] = useState(25 * 60);
+  const [error, setError] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
+  const targetEndRef = React.useRef<number | null>(null);
 
   // Edit Logged Session State
   const [editingSessionId, setEditingSessionId] = useState<number | null>(null);
@@ -61,33 +64,43 @@ export default function ProgressPage() {
   const [editTopic, setEditTopic] = useState("");
 
   useEffect(() => {
-    if (!pomodoroRunning) return;
+    if (!pomodoroRunning) {
+      targetEndRef.current = null;
+      return;
+    }
+    targetEndRef.current = Date.now() + pomodoroSeconds * 1000;
     const id = window.setInterval(() => {
-      setPomodoroSeconds((prev) => {
-        if (prev <= 1) {
-          setPomodoroRunning(false);
-          toast(
-            pomodoroMode === "focus"
-              ? "Focus block complete! Click 'Save Focus to Log' to record 25 mins."
-              : "Break complete! Ready for the next focus sprint.",
-            "success"
-          );
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      if (!targetEndRef.current) return;
+      const rem = Math.max(0, Math.ceil((targetEndRef.current - Date.now()) / 1000));
+      setPomodoroSeconds(rem);
+      if (rem <= 0) {
+        setPomodoroRunning(false);
+        targetEndRef.current = null;
+        toast(
+          pomodoroMode === "focus"
+            ? "Focus block complete! Click 'Save Focus to Log' to record 25 mins."
+            : "Break complete! Ready for the next focus sprint.",
+          "success"
+        );
+      }
+    }, 500);
     return () => window.clearInterval(id);
-  }, [pomodoroRunning, pomodoroMode, toast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pomodoroRunning, pomodoroMode]);
 
   const switchPomodoroMode = (mode: "focus" | "break") => {
     setPomodoroRunning(false);
+    targetEndRef.current = null;
     setPomodoroMode(mode);
     setPomodoroSeconds(mode === "focus" ? 25 * 60 : 5 * 60);
   };
 
   const logPomodoroSession = async () => {
-    const elapsedMins = Math.max(1, Math.round(((pomodoroMode === "focus" ? 25 * 60 : 5 * 60) - pomodoroSeconds) / 60) || 25);
+    if (busyAction) return;
+    setBusyAction(true);
+    const total = pomodoroMode === "focus" ? 25 * 60 : 5 * 60;
+    const elapsedSecs = total - pomodoroSeconds;
+    const elapsedMins = elapsedSecs > 0 ? Math.max(1, Math.round(elapsedSecs / 60)) : (pomodoroMode === "focus" ? 25 : 5);
     try {
       await api.post("/api/progress/session", {
         subject_name: subjectName || "General",
@@ -97,13 +110,17 @@ export default function ProgressPage() {
       });
       toast(`Logged ${elapsedMins} min Pomodoro session!`, "success");
       switchPomodoroMode("focus");
-      await loadProgress();
+      await loadProgress(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to save Pomodoro session", "error");
+    } finally {
+      setBusyAction(false);
     }
   };
 
   const handleUpdateSession = async (id: number) => {
+    if (busyAction) return;
+    setBusyAction(true);
     try {
       await api.patch(`/api/progress/session/${id}`, {
         topic_title: editTopic,
@@ -111,31 +128,40 @@ export default function ProgressPage() {
       });
       toast("Study session updated.", "success");
       setEditingSessionId(null);
-      await loadProgress();
+      await loadProgress(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to update session", "error");
+    } finally {
+      setBusyAction(false);
     }
   };
 
   const handleDeleteSession = async (id: number) => {
+    if (busyAction) return;
+    setBusyAction(true);
     try {
       await api.del(`/api/progress/session/${id}`);
       toast("Study session deleted.", "info");
-      await loadProgress();
+      await loadProgress(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to delete session", "error");
+    } finally {
+      setBusyAction(false);
     }
   };
 
-  const loadProgress = async () => {
-    setLoading(true);
+  const loadProgress = async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await api.get<ProgressData>("/api/progress");
       setData(res);
+      setError(null);
     } catch (err) {
-      toast(err instanceof Error ? err.message : "Failed to load progress", "error");
+      const msg = err instanceof Error ? err.message : "Failed to load progress";
+      if (!silent) setError(msg);
+      toast(msg, "error");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -146,6 +172,8 @@ export default function ProgressPage() {
 
   const handleLogSession = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busyAction) return;
+    setBusyAction(true);
     try {
       await api.post("/api/progress/session", {
         subject_name: subjectName,
@@ -155,14 +183,27 @@ export default function ProgressPage() {
       });
       toast("Study session logged & saved!", "success");
       setTopicTitle("");
-      await loadProgress();
+      await loadProgress(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to log session", "error");
+    } finally {
+      setBusyAction(false);
     }
   };
 
-  if (loading || !data) {
+  if (loading) {
     return <Card className="h-64 animate-pulse p-6" />;
+  }
+
+  if (error || !data) {
+    return (
+      <Card className="flex flex-col items-center justify-center gap-3 p-8 text-center">
+        <p className="text-sm text-muted-foreground">{error || "Unable to load progress analytics."}</p>
+        <Button size="sm" onClick={() => loadProgress(false)}>
+          Retry
+        </Button>
+      </Card>
+    );
   }
 
   const { summary } = data;

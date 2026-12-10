@@ -129,20 +129,24 @@ def generate_quiz_questions(
                 "explanation": str(q.get("explanation", "Derived from your study material.")),
                 "topic_tag": str(q.get("topic_tag") or topic or subject),
             })
-        if out:
+        if len(out) >= num_questions:
             return out, prov, err
+        # Keep valid AI questions and top up remaining slots deterministically below
+        ai_partial = out
+    else:
+        ai_partial = []
 
-    # Deterministic fallback quiz builder from real sentences & key terms
+    # Deterministic fallback quiz builder from real sentences & key terms (or top-up when AI returned fewer)
     sents = _split_sentences(cleaned) or [f"{topic or subject} is a foundational concept in {subject}."]
     keywords = list(dict.fromkeys(re.findall(r"\b[A-Za-z][a-zA-Z0-9\-]{4,}\b", cleaned)))
-    fallback_qs: List[Dict[str, Any]] = []
+    fallback_qs: List[Dict[str, Any]] = list(ai_partial)
     types_cycle = (
         [question_type if question_type in ("mcq", "true_false", "fill_blank") else "mcq"]
         if question_type != "mixed"
         else ["mcq", "true_false", "fill_blank"]
     )
 
-    for i in range(num_questions):
+    for i in range(len(ai_partial), num_questions):
         qt = types_cycle[i % len(types_cycle)]
         sent = sents[i % len(sents)]
         cand_words = [w for w in re.findall(r"\b[A-Za-z]{5,}\b", sent)]
@@ -188,7 +192,7 @@ def generate_quiz_questions(
                 "topic_tag": topic_tag,
             })
 
-    return fallback_qs, "local_fallback", err
+    return fallback_qs, (prov if ai_partial else "local_fallback"), err
 
 
 def grade_quiz_attempt(questions: List[Any], user_answers: Dict[str, str]) -> Dict[str, Any]:

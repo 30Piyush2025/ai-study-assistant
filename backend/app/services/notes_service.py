@@ -787,7 +787,7 @@ def generate_handwritten_notes(
             return b_idx, res_json, prov_name, err_msg
 
         batch_outputs: List[Tuple[int, Optional[Dict[str, Any]], str, Optional[str]]] = []
-        with ThreadPoolExecutor(max_workers=min(4, len(segments))) as pool:
+        with ThreadPoolExecutor(max_workers=min(2, len(segments))) as pool:
             futs = [pool.submit(_synth_batch, idx, seg) for idx, seg in enumerate(segments)]
             for fut in as_completed(futs):
                 batch_outputs.append(fut.result())
