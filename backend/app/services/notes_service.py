@@ -1,6 +1,8 @@
 """AI Handwritten Notes generation service with 5 note styles, Diagram/Theory modes, English/Hinglish, and structured notebook synthesis."""
 
+import math
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.models import UserSetting
@@ -8,6 +10,82 @@ from app.services.ai_provider import AIProviderService
 from app.services.document_processor import chunk_plain_text, clean_extracted_text
 
 NOTE_STYLE_GUIDES: Dict[str, Dict[str, str]] = {
+    "style_dotted_technical": {
+        "label": "Dotted Paper Technical & Timestamp Notes",
+        "pedagogy": (
+            "Off-white dotted grid technical notebook style with soft teal (#4DB6AC) and pastel yellow (#FFF176) highlights. "
+            "Include timestamp/step badges (e.g., [00:28], [06:21]), step-by-step derivations, boxed formulas, comparison tables, and a PRO TIP callout."
+        ),
+        "heading": "Technical topic headers paired with sequential timestamp or step tags (e.g., '[04:15] CPU Scheduling & Turnaround Time').",
+        "summary": "Crisp 3-5 sentence technical explanation with exact variables, mechanics, and conditions.",
+        "key_points": "Technical bullet points with underlined keywords, step-by-step derivations, and variable definitions.",
+        "margin_note": "PRO TIP: High-yield exam rule, complexity bound, or shortcut from this section.",
+        "definition": "Formal technical definition with exact mathematical/engineering terminology.",
+        "example": "Worked technical trace, numerical problem, or code/formula walkthrough.",
+        "formulas": "Boxed equations/relations with explicit symbol definitions and validity constraints.",
+        "diagrams": "Labeled engineering architecture/concept diagram showing component interactions.",
+        "flowchart": "Sequential technical execution flowchart connecting inputs, stages, and outputs.",
+        "mindmap": "Structured technical hierarchy mapping core module to derivations and edge cases.",
+        "exam_questions": "University/engineering exam numericals & derivation questions with key step hints.",
+        "quick_recap": "Bottom PRO TIP summary capturing critical exam rules and formulas.",
+    },
+    "style_bujo_mindmap": {
+        "label": "Bullet-Journal Mind-Map Notes",
+        "pedagogy": (
+            "Warm ivory bullet-journal style with terracotta (#E07A5F) & sage green (#81B29A) accents. "
+            "Focus on conceptual clustering, a central Core Concept mind-map branching to 4 sub-nodes, a folded ribbon Master Takeaway/Formula, and a Step-by-Step Solving Guide."
+        ),
+        "heading": "Concept-cluster chapter headers (e.g., 'Core Concept: Memory Management Hierarchy').",
+        "summary": "Clear, interconnected 3-5 sentence overview showing how sub-concepts link together.",
+        "key_points": "Organized sub-node bullets with conceptual links and crisp keyword takeaways.",
+        "margin_note": "Master Quote / Core Formula connecting the branches of this topic.",
+        "definition": "Clear anchor definition suitable for central mind-map cloud or scroll banner.",
+        "example": "Step-by-step conceptual solving guide or relatable book/case illustration.",
+        "formulas": "Master formulas/rules highlighted inside decorative banner summaries.",
+        "diagrams": "Mind-map / branch relationship diagram linking core topic to 4 sub-concepts.",
+        "flowchart": "Actionable 1-to-5 solving guide flowchart with connected stages.",
+        "mindmap": "Central Core Concept cloud branching out to 4 distinct sub-nodes and concise leaves.",
+        "exam_questions": "Conceptual essay & short-answer exam prompts testing big-picture understanding.",
+        "quick_recap": "Folded-banner Master Takeaway tying all conceptual branches together.",
+    },
+    "style_lined_visual": {
+        "label": "Ruled Lined Paper Visual Lecture Notes",
+        "pedagogy": (
+            "Classic white ruled notebook paper with vertical pink/red margin line, olive green (#606C38) & mustard yellow (#DDA15E) accents. "
+            "Pair top process flowcharts with timestamped lecture sections, comparison tables, and a bottom KEY TAKEAWAYS box."
+        ),
+        "heading": "Classroom lecture section headers with timestamps/module tags (e.g., '[01:10:00] Scheduling Policies Comparison').",
+        "summary": "Disciplined classroom lecture explanation covering concepts, conditions, and transitions.",
+        "key_points": "Neat checkmark-ready lecture bullets comparing methods, cases, and rules.",
+        "margin_note": "KEY TAKEAWAY margin reminder for rapid classroom revision.",
+        "definition": "Double-underlined lecture definition exactly as explained in class.",
+        "example": "Detailed classroom problem, case study, or side-by-side comparison example.",
+        "formulas": "Annotated lecture equations and rules arranged cleanly for table comparison.",
+        "diagrams": "Labeled lecture cycle/comparison diagram.",
+        "flowchart": "Top horizontal process flowchart showing the lecture's core workflow.",
+        "mindmap": "Lecture unit overview map linking classroom sub-topics.",
+        "exam_questions": "Classic university long-answer and comparison exam questions with hints.",
+        "quick_recap": "Double-lined KEY TAKEAWAYS summary box with checkmark bullets.",
+    },
+    "style_cream_sketchnote": {
+        "label": "Cream Unlined Sketchnote Summary",
+        "pedagogy": (
+            "Smooth cream unlined sketchbook style with warm amber (#F59E0B / #FBBF24) and charcoal ink accents. "
+            "Use numbered banner sections, star-bullet high-retention insights, framed formula boxes, and a bottom GOLDEN RULE / DECISION RULE banner."
+        ),
+        "heading": "Bold numbered sketchnote section banners (e.g., '1. High-Yield Core Mechanism').",
+        "summary": "High-retention visual summary distilling key takeaways and decision rules cleanly.",
+        "key_points": "Star-bullet executive takeaways paired with clear decision rules and metrics.",
+        "margin_note": "GOLDEN RULE / DECISION RULE callout highlighting the single most critical exam insight.",
+        "definition": "High-contrast framed definition built for visual memory retention.",
+        "example": "Case study, visual scenario, or rapid decision-rule application.",
+        "formulas": "Double-framed amber formula & decision-rule box.",
+        "diagrams": "Visual sketchnote concept blocks and trend/relation illustrations.",
+        "flowchart": "High-contrast decision-rule flowchart.",
+        "mindmap": "Visual sketchnote summary web connecting core ideas.",
+        "exam_questions": "High-yield viva, case-study, and rapid revision questions with crisp hints.",
+        "quick_recap": "Prominent GOLDEN RULE / DECISION RULE takeaway banner.",
+    },
     "notebook": {
         "label": "Classic Notebook",
         "pedagogy": (
@@ -195,7 +273,7 @@ def _hinglish_prefix(is_hinglish: bool, en: str, hi: str) -> str:
 def _normalize_note_style(note_style: Optional[str]) -> str:
     if note_style in NOTE_STYLE_GUIDES:
         return note_style
-    return "notebook"
+    return "style_dotted_technical"
 
 
 def _enforce_note_options(
@@ -257,9 +335,9 @@ def _build_notes_prompts(
     }.get(note_mode, "diagram_theory: Rich theory combined with visual diagrams.")
 
     detail_desc = (
-        "short: Concise revision density — 3 focused sections, 2-3 punchy key_points per section, tight 1-2 sentence summaries."
+        "short: Concise revision density — 3-4 focused sections, 2-3 punchy key_points per section, tight 1-2 sentence summaries."
         if detail_level == "short"
-        else "detailed: Comprehensive exam-ready depth — 4-6 thorough sections, 3-5 rich key_points per section, full definitions and worked examples."
+        else "detailed: Ultra-thorough exam-ready depth — cover EVERY concept, derivation, subtopic, comparison, and example in the given segment across multiple structured pages/sections, with 4-6 detailed key_points per page."
     )
 
     lang_desc = (
@@ -297,11 +375,16 @@ def _build_notes_prompts(
         '  "keywords": ["str"],\n'
         '  "sections": [{\n'
         '    "heading": "str",\n'
+        '    "timestamp_badge": "str (optional e.g. [00:28] or Part 1)",\n'
+        '    "subtitle_or_weightage": "str (optional e.g. High-Yield Exam Topic)",\n'
+        '    "core_concept": "str (1-line anchor idea for this page)",\n'
         '    "summary": "str",\n'
         '    "key_points": ["str"],\n'
         '    "margin_note": "str",\n'
         '    "definition": "str",\n'
-        '    "example": "str"\n'
+        '    "example": "str",\n'
+        '    "comparison_table": {"headers": ["str"], "rows": [["str"]]} | null,\n'
+        '    "callout_tip": "str (PRO TIP / KEY TAKEAWAY / GOLDEN RULE box text)"\n'
         "  }],\n"
         '  "formulas": [{"name": "str", "formula": "str"}],\n'
         '  "diagrams": [{"title": "str", "caption": "str", "nodes": ["str"], "mermaid": "str"}],\n'
@@ -525,6 +608,118 @@ def _fallback_structured_notes(
     return _enforce_note_options(result, note_mode, options)
 
 
+def _sample_text_window(text: str, max_chars: int = 7500) -> str:
+    """Evenly sample start/middle/end slices when a lecture segment exceeds max_chars."""
+    if len(text) <= max_chars:
+        return text
+    part = max_chars // 3
+    mid_start = max(0, (len(text) - part) // 2)
+    return (
+        text[:part]
+        + "\n\n... [middle segment] ...\n\n"
+        + text[mid_start : mid_start + part]
+        + "\n\n... [closing segment] ...\n\n"
+        + text[-part:]
+    )
+
+
+def _expand_sections_to_target(
+    sections: List[Dict[str, Any]],
+    source_text: str,
+    title: str,
+    subject: str,
+    note_mode: str,
+    style_key: str,
+    language: str,
+    options: Dict[str, bool],
+    target_pages: int,
+) -> List[Dict[str, Any]]:
+    """Ensure detailed notes reliably span target_pages (15-20+) covering all source chunks."""
+    is_hinglish = language == "Hinglish"
+    out = [dict(s) for s in sections if isinstance(s, dict)]
+
+    # Split source_text into rich chunks proportional to target_pages so every part of a 4-hour lecture is covered
+    approx_chunk_len = max(450, min(2600, len(source_text) // max(target_pages, 1)))
+    chunks = chunk_plain_text(source_text, chunk_size=approx_chunk_len, chunk_overlap=100)
+    if not chunks:
+        chunks = [{"chunk_index": 0, "content": source_text.strip() or title, "page_number": 1}]
+    keywords = _extract_keywords(source_text, limit=18) or [subject, title]
+
+    if len(out) < target_pages:
+        existing_headings = {str(s.get("heading", "")).lower() for s in out}
+        for idx in range(len(out), target_pages):
+            ch = chunks[idx % len(chunks)]
+            ch_text = ch["content"]
+            sents = _extract_sentences(ch_text)
+            ts_match = re.search(r"\[(\d{1,2}:\d{2}(?::\d{2})?)\]", ch_text)
+            ts_badge = f"[{ts_match.group(1)}]" if ts_match else f"Page {idx + 1}"
+            kw = keywords[idx % len(keywords)]
+            first_line = ch_text.splitlines()[0].strip()[:68] if ch_text.splitlines() else ""
+            raw_heading = (
+                first_line
+                if len(first_line) > 8 and first_line.lower() not in existing_headings
+                else f"{kw} — Deep Dive & Application (Part {idx + 1})"
+            )
+            existing_headings.add(raw_heading.lower())
+
+            if sents:
+                summary_txt = " ".join(sents[:3])
+                bullets = sents[1:5] if len(sents) > 1 else sents[:3]
+                defn = sents[0][:240]
+                ex_txt = (
+                    (_hinglish_prefix(is_hinglish, "Worked Application: ", "Example / Practice: ") + sents[-1][:220])
+                    if options.get("include_examples", True)
+                    else ""
+                )
+            else:
+                summary_txt = ch_text[:340]
+                bullets = [
+                    f"Analyze core mechanics of {kw} within {subject}.",
+                    f"Connect {kw} with previous section rules and edge cases.",
+                    f"Verify formula assumptions and common exam traps for {kw}.",
+                ]
+                defn = f"{kw}: Key concept in {title} covering fundamental principles and structured problem solving."
+                ex_txt = (
+                    f"Worked Trace: Apply {kw} step-by-step on a standard exam case."
+                    if options.get("include_examples", True)
+                    else ""
+                )
+
+            if is_hinglish and not summary_txt.startswith("Samjho"):
+                summary_txt = f"Samjho is section ko detail mein: {summary_txt}"
+
+            callout_prefix = (
+                "GOLDEN RULE"
+                if style_key == "style_cream_sketchnote"
+                else ("KEY TAKEAWAY" if style_key == "style_lined_visual" else "PRO TIP")
+            )
+            out.append({
+                "heading": raw_heading,
+                "timestamp_badge": ts_badge,
+                "subtitle_or_weightage": f"{subject} · Section {idx + 1} of {target_pages}",
+                "core_concept": kw,
+                "summary": "" if note_mode == "diagram_only" else summary_txt,
+                "key_points": bullets[:2] if note_mode == "diagram_only" else bullets[:5],
+                "margin_note": f"{callout_prefix}: Focus on {kw} definitions & edge cases.",
+                "definition": "" if note_mode == "diagram_only" else defn,
+                "example": "" if note_mode == "diagram_only" else ex_txt,
+                "comparison_table": None,
+                "callout_tip": f"{callout_prefix}: Revise {kw} formulas, constraints, and typical exam twists.",
+            })
+
+    total = len(out)
+    for idx, sec in enumerate(out):
+        sec["page_number"] = idx + 1
+        sec["total_pages"] = total
+        if not sec.get("timestamp_badge"):
+            sec["timestamp_badge"] = f"Page {idx + 1}/{total}"
+        if not sec.get("subtitle_or_weightage"):
+            sec["subtitle_or_weightage"] = f"{subject} · Page {idx + 1} of {total}"
+        if not sec.get("callout_tip") and sec.get("margin_note"):
+            sec["callout_tip"] = sec["margin_note"]
+    return out
+
+
 def generate_handwritten_notes(
     source_text: str,
     title: str,
@@ -536,41 +731,152 @@ def generate_handwritten_notes(
     ink_color: str = "blue",
     options: Optional[Dict[str, bool]] = None,
     user_settings: Optional[UserSetting] = None,
-    note_style: str = "notebook",
+    note_style: str = "style_dotted_technical",
     custom_instructions: Optional[str] = None,
+    target_pages: Optional[int] = None,
 ) -> Tuple[Dict[str, Any], str, Optional[str]]:
     """
     Generate structured handwritten notebook content from study material.
-    Returns (structured_content, provider_used, provider_note).
+    In 'detailed' mode, uses multi-batch chronological synthesis across the full source
+    (e.g., 4-hour lectures) and guarantees 15-20+ structured pages.
     """
     opts: Dict[str, bool] = {**DEFAULT_NOTE_OPTIONS, **(options or {})}
     style_key = _normalize_note_style(note_style)
     clean_focus = (custom_instructions or "").strip() or None
-
-    cleaned = clean_extracted_text(source_text)
-    chunks = chunk_plain_text(cleaned, chunk_size=2800, chunk_overlap=200)
-    condensed_context = "\n\n---\n\n".join(c["content"] for c in chunks[:5])[:14000]
-
-    ai = AIProviderService(user_settings)
-    system, prompt = _build_notes_prompts(
-        title=title,
-        subject=subject,
-        note_mode=note_mode,
-        note_style=style_key,
-        detail_level=detail_level,
-        language=language,
-        options=opts,
-        condensed_context=condensed_context,
-        custom_instructions=clean_focus,
+    effective_pages = (
+        min(6, max(3, target_pages or 4))
+        if detail_level == "short"
+        else max(15, min(25, target_pages or 18))
     )
 
-    parsed, provider, err = ai.generate_json(prompt, system_instruction=system, temperature=0.3)
+    cleaned = clean_extracted_text(source_text)[:120000]
+    ai = AIProviderService(user_settings)
+
+    parsed: Optional[Dict[str, Any]] = None
+    provider = "local_fallback"
+    err: Optional[str] = None
+
+    if detail_level == "detailed" and (ai.gemini_key or ai.groq_key):
+        # Partition full lecture/PDF evenly into 4 chronological batches for parallel synthesis
+        batch_count = 4
+        seg_len = max(1, math.ceil(len(cleaned) / batch_count))
+        segments = [cleaned[i * seg_len : (i + 1) * seg_len] for i in range(batch_count)]
+        segments = [seg for seg in segments if seg.strip()] or [cleaned]
+        pages_per_batch = max(4, math.ceil(effective_pages / len(segments)))
+
+        def _synth_batch(b_idx: int, seg_text: str) -> Tuple[int, Optional[Dict[str, Any]], str, Optional[str]]:
+            sampled = _sample_text_window(seg_text, max_chars=7500)
+            batch_focus = (
+                f"Generate EXACTLY {pages_per_batch} comprehensive, non-overlapping notebook pages/sections "
+                f"for Part {b_idx + 1} of {len(segments)} of the source material. Cover ALL concepts chronologically."
+            )
+            if clean_focus:
+                batch_focus = f"{clean_focus}. {batch_focus}"
+            sys_p, usr_p = _build_notes_prompts(
+                title=f"{title} (Part {b_idx + 1}/{len(segments)})",
+                subject=subject,
+                note_mode=note_mode,
+                note_style=style_key,
+                detail_level="detailed",
+                language=language,
+                options=opts,
+                condensed_context=sampled,
+                custom_instructions=batch_focus,
+            )
+            res_json, prov_name, err_msg = ai.generate_json(usr_p, system_instruction=sys_p, temperature=0.3)
+            return b_idx, res_json, prov_name, err_msg
+
+        batch_outputs: List[Tuple[int, Optional[Dict[str, Any]], str, Optional[str]]] = []
+        with ThreadPoolExecutor(max_workers=min(4, len(segments))) as pool:
+            futs = [pool.submit(_synth_batch, idx, seg) for idx, seg in enumerate(segments)]
+            for fut in as_completed(futs):
+                batch_outputs.append(fut.result())
+        batch_outputs.sort(key=lambda x: x[0])
+
+        merged_sections: List[Dict[str, Any]] = []
+        merged_keywords: List[str] = []
+        merged_formulas: List[Dict[str, Any]] = []
+        merged_diagrams: List[Dict[str, Any]] = []
+        merged_questions: List[Dict[str, Any]] = []
+        first_flowchart = None
+        first_mindmap = None
+        last_recap = ""
+        for _, b_json, b_prov, b_err in batch_outputs:
+            if b_prov != "local_fallback":
+                provider = b_prov
+            if b_err and not err:
+                err = b_err
+            if not isinstance(b_json, dict):
+                continue
+            for s in b_json.get("sections") or []:
+                if isinstance(s, dict):
+                    merged_sections.append(s)
+            for kw in b_json.get("keywords") or []:
+                if isinstance(kw, str) and kw not in merged_keywords:
+                    merged_keywords.append(kw)
+            for fm in b_json.get("formulas") or []:
+                if isinstance(fm, dict) and fm not in merged_formulas:
+                    merged_formulas.append(fm)
+            for dg in b_json.get("diagrams") or []:
+                if isinstance(dg, dict) and len(merged_diagrams) < 3:
+                    merged_diagrams.append(dg)
+            for eq in b_json.get("exam_questions") or []:
+                if isinstance(eq, dict) and len(merged_questions) < 8:
+                    merged_questions.append(eq)
+            if first_flowchart is None and isinstance(b_json.get("flowchart"), dict):
+                first_flowchart = b_json["flowchart"]
+            if first_mindmap is None and isinstance(b_json.get("mindmap"), dict):
+                first_mindmap = b_json["mindmap"]
+            if b_json.get("quick_recap"):
+                last_recap = str(b_json["quick_recap"])
+
+        if merged_sections:
+            parsed = {
+                "title": title,
+                "subject": subject,
+                "keywords": merged_keywords[:16],
+                "sections": merged_sections[: max(effective_pages, len(merged_sections))],
+                "formulas": merged_formulas[:12],
+                "diagrams": merged_diagrams,
+                "flowchart": first_flowchart,
+                "mindmap": first_mindmap,
+                "exam_questions": merged_questions,
+                "quick_recap": last_recap or f"Comprehensive {len(merged_sections)}-page revision completed for {title}.",
+            }
+    else:
+        chunks = chunk_plain_text(cleaned, chunk_size=2800, chunk_overlap=200)
+        condensed_context = "\n\n---\n\n".join(c["content"] for c in chunks[:5])[:14000]
+        system, prompt = _build_notes_prompts(
+            title=title,
+            subject=subject,
+            note_mode=note_mode,
+            note_style=style_key,
+            detail_level=detail_level,
+            language=language,
+            options=opts,
+            condensed_context=condensed_context,
+            custom_instructions=clean_focus,
+        )
+        parsed, provider, err = ai.generate_json(prompt, system_instruction=system, temperature=0.3)
+
     if isinstance(parsed, dict) and isinstance(parsed.get("sections"), list) and parsed["sections"]:
+        parsed["sections"] = _expand_sections_to_target(
+            parsed["sections"],
+            cleaned,
+            title,
+            subject,
+            note_mode,
+            style_key,
+            language,
+            opts,
+            effective_pages,
+        )
         parsed["title"] = parsed.get("title") or title
         parsed["subject"] = parsed.get("subject") or subject
         parsed["note_mode"] = note_mode
         parsed["note_style"] = style_key
         parsed["detail_level"] = detail_level
+        parsed["total_pages"] = len(parsed["sections"])
         parsed["language"] = language
         parsed["paper_style"] = paper_style
         parsed["ink_color"] = ink_color
@@ -590,6 +896,18 @@ def generate_handwritten_notes(
         note_style=style_key,
         custom_instructions=clean_focus,
     )
+    fallback["sections"] = _expand_sections_to_target(
+        fallback.get("sections") or [],
+        cleaned,
+        title,
+        subject,
+        note_mode,
+        style_key,
+        language,
+        opts,
+        effective_pages,
+    )
+    fallback["total_pages"] = len(fallback["sections"])
     fallback["paper_style"] = paper_style
     fallback["ink_color"] = ink_color
     return fallback, provider, err

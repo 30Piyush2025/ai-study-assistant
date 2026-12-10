@@ -32,6 +32,8 @@ def _extract_note_options(payload: NotesGenerateRequest) -> dict:
         "include_exam_questions": payload.include_exam_questions,
         "note_style": payload.note_style,
     }
+    if payload.target_pages is not None:
+        opts["target_pages"] = payload.target_pages
     custom = sanitize_text(payload.custom_instructions or "", 500)
     if custom:
         opts["custom_instructions"] = custom
@@ -41,8 +43,9 @@ def _extract_note_options(payload: NotesGenerateRequest) -> dict:
 def _serialize_note(note: GeneratedNote) -> dict:
     opts = note.options or {}
     sc = note.structured_content or {}
-    note_style = opts.get("note_style") or sc.get("note_style") or "notebook"
+    note_style = opts.get("note_style") or sc.get("note_style") or "style_dotted_technical"
     custom_instructions = opts.get("custom_instructions") or sc.get("custom_instructions")
+    page_count = sc.get("total_pages") or len(sc.get("sections") or []) or 1
     data = {
         "id": note.id,
         "document_id": note.document_id,
@@ -51,6 +54,7 @@ def _serialize_note(note: GeneratedNote) -> dict:
         "note_mode": note.note_mode,
         "note_style": note_style,
         "detail_level": note.detail_level,
+        "page_count": page_count,
         "language": note.language,
         "paper_style": note.paper_style,
         "ink_color": note.ink_color,
@@ -156,6 +160,7 @@ def generate_notes(
         user_settings=us,
         note_style=payload.note_style,
         custom_instructions=opts.get("custom_instructions"),
+        target_pages=payload.target_pages,
     )
 
     note = GeneratedNote(
@@ -224,7 +229,7 @@ def regenerate_note(
         raise HTTPException(status_code=404, detail="Generated notes not found.")
 
     us = get_user_settings(db, current_user.id)
-    source_text = sanitize_text(payload.source_text or "", 100000)
+    source_text = sanitize_text(payload.source_text or "", 250000)
     verified_doc_id = note.document_id
     if payload.document_id is not None:
         doc = (
@@ -270,6 +275,7 @@ def regenerate_note(
         user_settings=us,
         note_style=payload.note_style,
         custom_instructions=opts.get("custom_instructions"),
+        target_pages=payload.target_pages,
     )
 
     note.document_id = verified_doc_id

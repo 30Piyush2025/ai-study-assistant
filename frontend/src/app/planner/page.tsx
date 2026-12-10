@@ -121,8 +121,17 @@ export default function PlannerPage() {
           setSubmitting(false);
           return;
         }
+        let pdfBlob: Blob;
+        try {
+          const bytes = await pdfFile.arrayBuffer();
+          pdfBlob = new Blob([bytes], { type: "application/pdf" });
+        } catch {
+          toast("Could not read the selected PDF file. Please pick it again from local device storage.", "error");
+          setSubmitting(false);
+          return;
+        }
         const fd = new FormData();
-        fd.append("file", pdfFile);
+        fd.append("file", pdfBlob, pdfFile.name || "syllabus.pdf");
         fd.append("title", title.trim());
         fd.append("exam_date", examDate);
         fd.append("daily_hours", dailyHours);

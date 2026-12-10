@@ -37,31 +37,31 @@ const NOTE_STYLE_OPTIONS: Array<{
   value: NoteStyle;
   label: string;
   hint: string;
+  swatches: [string, string];
 }> = [
   {
-    value: "notebook",
-    label: "Classic Notebook",
-    hint: "Structured headings, definitions, examples & neat margin cues.",
+    value: "style_dotted_technical",
+    label: "Dotted Technical Notes",
+    hint: "Off-white dot grid, teal & yellow highlights, timestamp badges, derivations & PRO TIP boxes.",
+    swatches: ["#4DB6AC", "#FFF176"],
   },
   {
-    value: "cornell",
-    label: "Cornell Method",
-    hint: "Margin cue questions paired with concise notes & bottom recap.",
+    value: "style_bujo_mindmap",
+    label: "Bullet-Journal Mind-Map",
+    hint: "Ivory dot grid, terracotta & sage pastel accents, central concept mind-map & solving guide.",
+    swatches: ["#E07A5F", "#81B29A"],
   },
   {
-    value: "cheat_sheet",
-    label: "Exam Cheat Sheet",
-    hint: "High-density formulas, keywords & rapid-fire facts at a glance.",
+    value: "style_lined_visual",
+    label: "Ruled Lined Visual Notes",
+    hint: "Ruled paper with pink margin, olive & mustard accents, flowcharts, tables & KEY TAKEAWAYS.",
+    swatches: ["#606C38", "#DDA15E"],
   },
   {
-    value: "step_by_step",
-    label: "Step-by-Step Guide",
-    hint: "Ordered derivations, procedures & worked walkthroughs.",
-  },
-  {
-    value: "qa_flash",
-    label: "Active Recall Q&A",
-    hint: "Question-led sections built for self-testing before exams.",
+    value: "style_cream_sketchnote",
+    label: "Cream Sketchnote Summary",
+    hint: "Smooth cream unlined paper, warm amber banners, framed formulas & GOLDEN RULE callouts.",
+    swatches: ["#F59E0B", "#FBBF24"],
   },
 ];
 
@@ -70,18 +70,17 @@ const NOTE_STYLE_LABELS: Record<string, string> = Object.fromEntries(
 );
 
 function formatNoteStyleLabel(style?: string): string {
-  if (!style) return NOTE_STYLE_LABELS.notebook;
+  if (!style) return NOTE_STYLE_LABELS.style_dotted_technical;
   return NOTE_STYLE_LABELS[style] || style.replace(/_/g, " ");
 }
 
 function resolveNoteStyle(note: GeneratedNoteSummary): NoteStyle | undefined {
   const raw = note.note_style || note.structured_content?.note_style;
   if (
-    raw === "notebook" ||
-    raw === "cornell" ||
-    raw === "cheat_sheet" ||
-    raw === "step_by_step" ||
-    raw === "qa_flash"
+    raw === "style_dotted_technical" ||
+    raw === "style_bujo_mindmap" ||
+    raw === "style_lined_visual" ||
+    raw === "style_cream_sketchnote"
   ) {
     return raw;
   }
@@ -121,9 +120,11 @@ export default function NotesStudioPage() {
   const [title, setTitle] = useState("");
   const [subject, setSubject] = useState("General");
   const [noteMode, setNoteMode] = useState<"diagram_theory" | "theory_only" | "diagram_only">("diagram_theory");
-  const [noteStyle, setNoteStyle] = useState<NoteStyle>("notebook");
+  const [noteStyle, setNoteStyle] = useState<NoteStyle>("style_dotted_technical");
   const [customInstructions, setCustomInstructions] = useState("");
   const [detailLevel, setDetailLevel] = useState<"short" | "detailed">("detailed");
+  const [targetPages, setTargetPages] = useState<string>("18");
+  const [libraryFilter, setLibraryFilter] = useState<"all" | "detailed" | "short">("all");
   const [language, setLanguage] = useState<"English" | "Hinglish">("English");
   const [paperStyle, setPaperStyle] = useState<"ruled" | "plain" | "grid">("ruled");
   const [inkColor, setInkColor] = useState<"blue" | "black">("blue");
@@ -188,6 +189,7 @@ export default function NotesStudioPage() {
     note_style: noteStyle,
     custom_instructions: customInstructions.trim() || undefined,
     detail_level: detailLevel,
+    target_pages: detailLevel === "detailed" ? Number(targetPages) : 4,
     language,
     paper_style: paperStyle,
     ink_color: inkColor,
@@ -295,15 +297,28 @@ export default function NotesStudioPage() {
   };
 
   const sc = activeNote?.structured_content;
+  const activeStyle = activeNote?.note_style || sc?.note_style || noteStyle;
   const activePaper = activeNote?.paper_style || paperStyle;
   const activeInk = activeNote?.ink_color || inkColor;
   const paperClass =
-    activePaper === "grid"
+    activeStyle === "style_dotted_technical"
+      ? "notebook-paper-dotted-tech"
+      : activeStyle === "style_bujo_mindmap"
+      ? "notebook-paper-bujo"
+      : activeStyle === "style_lined_visual"
+      ? "notebook-paper-lined-visual"
+      : activeStyle === "style_cream_sketchnote"
+      ? "notebook-paper-cream-sketch"
+      : activePaper === "grid"
       ? "notebook-paper-grid"
       : activePaper === "plain"
       ? "notebook-paper-plain"
       : "notebook-paper-ruled";
-  const inkTextClass = activeInk === "black" ? "text-[#1F2937]" : "text-[#1E3A8A]";
+  const inkTextClass = activeInk === "black" ? "text-[#1F2937]" : "text-[#1B263B]";
+  const filteredLibrary =
+    libraryFilter === "all"
+      ? library
+      : library.filter((n) => (n.detail_level || n.structured_content?.detail_level || "detailed") === libraryFilter);
 
   return (
     <div className="flex flex-col items-start gap-6 lg:flex-row">
@@ -402,10 +417,10 @@ export default function NotesStudioPage() {
               </div>
             </div>
 
-            {/* Note Style Selector */}
+            {/* Visual Handwritten Note Style Selector (4 PDF Guide Styles) */}
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
-                Note Style
+                Handwritten Visual Style
               </label>
               <div className="grid grid-cols-1 gap-1.5">
                 {NOTE_STYLE_OPTIONS.map((opt) => (
@@ -420,15 +435,27 @@ export default function NotesStudioPage() {
                         : "border-border/80 bg-background/60 text-muted-foreground hover:bg-secondary hover:text-foreground"
                     )}
                   >
-                    <span
-                      className={cn(
-                        "text-xs font-semibold",
-                        noteStyle === opt.value ? "text-primary" : "text-foreground"
-                      )}
-                    >
-                      {opt.label}
-                    </span>
-                    <span className="text-[11px] leading-snug text-muted-foreground">
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          "text-xs font-semibold",
+                          noteStyle === opt.value ? "text-primary" : "text-foreground"
+                        )}
+                      >
+                        {opt.label}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span
+                          className="h-3 w-3 rounded-full border border-black/15"
+                          style={{ backgroundColor: opt.swatches[0] }}
+                        />
+                        <span
+                          className="h-3 w-3 rounded-full border border-black/15"
+                          style={{ backgroundColor: opt.swatches[1] }}
+                        />
+                      </span>
+                    </div>
+                    <span className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
                       {opt.hint}
                     </span>
                   </button>
@@ -453,16 +480,55 @@ export default function NotesStudioPage() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
-                  Detail Level
+                  Notes Length Mode
                 </label>
                 <Select
                   value={detailLevel}
                   onChange={(e) => setDetailLevel(e.target.value as "short" | "detailed")}
                 >
-                  <option value="short">Short Revision</option>
-                  <option value="detailed">Detailed Notes</option>
+                  <option value="detailed">Detailed Notes (15-20+ Pages)</option>
+                  <option value="short">Short Notes (3-5 Pages)</option>
                 </Select>
               </div>
+              {detailLevel === "detailed" ? (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                    Detailed Pages Target
+                  </label>
+                  <Select value={targetPages} onChange={(e) => setTargetPages(e.target.value)}>
+                    <option value="15">15 Pages (Minimum)</option>
+                    <option value="18">18 Pages (Recommended)</option>
+                    <option value="20">20 Pages (Full Lecture)</option>
+                    <option value="24">24 Pages (Deep Book/4h)</option>
+                  </Select>
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
+                    Language
+                  </label>
+                  <div className="grid grid-cols-2 rounded-xl bg-secondary p-1">
+                    {(["English", "Hinglish"] as const).map((langOpt) => (
+                      <button
+                        key={langOpt}
+                        type="button"
+                        onClick={() => setLanguage(langOpt)}
+                        className={cn(
+                          "rounded-lg py-1.5 text-xs font-semibold transition-all",
+                          language === langOpt
+                            ? "bg-card text-primary shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {langOpt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {detailLevel === "detailed" && (
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-foreground/80">
                   Language
@@ -485,7 +551,7 @@ export default function NotesStudioPage() {
                   ))}
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Stitch Visual Paper Style Selector */}
             <div>
@@ -578,19 +644,49 @@ export default function NotesStudioPage() {
           </form>
         </Card>
 
-        {/* Saved Notes Library */}
+        {/* Saved Notes Library with Detailed vs Short Filter */}
         <Card className="p-5">
-          <div className="mb-3 flex items-center gap-2 font-heading text-sm font-bold">
-            <BookMarked className="h-4 w-4 text-primary" />
-            My Notes Library ({library.length})
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-heading text-sm font-bold">
+              <BookMarked className="h-4 w-4 text-primary" />
+              My Notes Library ({filteredLibrary.length})
+            </div>
+            <div className="flex gap-1">
+              {(
+                [
+                  ["all", "All"],
+                  ["detailed", "Detailed"],
+                  ["short", "Short"],
+                ] as const
+              ).map(([fKey, fLbl]) => (
+                <button
+                  key={fKey}
+                  type="button"
+                  onClick={() => setLibraryFilter(fKey)}
+                  className={cn(
+                    "rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors",
+                    libraryFilter === fKey
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-secondary text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {fLbl}
+                </button>
+              ))}
+            </div>
           </div>
-          {library.length === 0 ? (
+          {filteredLibrary.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              Generated notes appear here automatically.
+              {library.length === 0
+                ? "Generated notes appear here automatically."
+                : `No ${libraryFilter} notes found yet.`}
             </p>
           ) : (
             <div className="max-h-72 space-y-2 overflow-y-auto">
-              {library.map((n) => (
+              {filteredLibrary.map((n) => {
+                const lvl = n.detail_level || n.structured_content?.detail_level || "detailed";
+                const pages = n.page_count || n.structured_content?.total_pages || n.structured_content?.sections?.length || 1;
+                return (
                 <div
                   key={n.id}
                   onClick={() => {
@@ -608,12 +704,12 @@ export default function NotesStudioPage() {
                   <div className="min-w-0 flex-1 pr-2">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate font-semibold">{n.title}</span>
-                      <Badge variant="indigo" className="shrink-0 px-1.5 py-0 text-[10px]">
-                        {formatNoteStyleLabel(n.note_style || n.structured_content?.note_style)}
+                      <Badge variant={lvl === "detailed" ? "indigo" : "success"} className="shrink-0 px-1.5 py-0 text-[10px]">
+                        {lvl === "detailed" ? `Detailed · ${pages}p` : `Short · ${pages}p`}
                       </Badge>
                     </div>
                     <div className="mt-0.5 text-[11px] text-muted-foreground">
-                      {n.note_mode.replace("_", " ")} · {n.paper_style} · {n.language}
+                      {formatNoteStyleLabel(n.note_style || n.structured_content?.note_style)} · {n.language}
                     </div>
                   </div>
                   <button
@@ -626,7 +722,8 @@ export default function NotesStudioPage() {
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Card>
@@ -872,17 +969,34 @@ export default function NotesStudioPage() {
                   </h2>
                 </div>
 
-                {/* Sections */}
-                <div className="mt-6 space-y-6 font-hand-body text-[17px] leading-[28px]">
+                {/* Sections (Rendered Page-by-Page with PDF Guide Visual Elements) */}
+                <div className="mt-6 space-y-7 font-hand-body text-[17px] leading-[28px]">
                   {sc.sections.map((sec, idx) => (
-                    <div key={idx} className="relative space-y-2">
+                    <div
+                      key={idx}
+                      className="relative space-y-2.5 rounded-2xl border border-slate-300/60 bg-white/55 p-4 shadow-sm sm:p-5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md border border-teal-500/40 bg-teal-500/15 px-2 py-0.5 font-mono font-bold text-teal-900">
+                            {sec.timestamp_badge || `Page ${sec.page_number || idx + 1}`}
+                          </span>
+                          {sec.subtitle_or_weightage && (
+                            <span className="font-semibold text-slate-600">{sec.subtitle_or_weightage}</span>
+                          )}
+                        </div>
+                        <span className="font-semibold text-slate-500">
+                          PAGE {sec.page_number || idx + 1}/{sec.total_pages || sc.total_pages || sc.sections.length}
+                        </span>
+                      </div>
+
                       {sec.margin_note && (
-                        <div className="mb-1 text-xs font-semibold text-rose-600 sm:absolute sm:-left-20 sm:top-1 sm:w-16 sm:text-right sm:leading-tight">
+                        <div className="mb-1 text-xs font-semibold text-rose-600 sm:absolute sm:-left-20 sm:top-4 sm:w-16 sm:text-right sm:leading-tight">
                           ★ {sec.margin_note}
                         </div>
                       )}
 
-                      <h3 className="font-hand-heading text-2xl font-bold underline decoration-blue-500/40">
+                      <h3 className="font-hand-heading text-2xl font-bold underline decoration-teal-500/50">
                         {idx + 1}. {sec.heading}
                       </h3>
 
@@ -901,7 +1015,7 @@ export default function NotesStudioPage() {
                         <ul className="space-y-1 pl-2">
                           {sec.key_points.map((pt, pIdx) => (
                             <li key={pIdx} className="flex items-start gap-2">
-                              <span className="font-bold text-blue-600">→</span>
+                              <span className="font-bold text-teal-600">→</span>
                               <span>{highlightText(pt, sc.keywords || [], highlightKeywords)}</span>
                             </li>
                           ))}
@@ -911,6 +1025,41 @@ export default function NotesStudioPage() {
                       {sec.example && (
                         <div className="rounded-xl border border-emerald-500/40 bg-emerald-50/70 px-4 py-2 text-[15px] text-emerald-950">
                           {sec.example}
+                        </div>
+                      )}
+
+                      {sec.comparison_table && sec.comparison_table.rows && sec.comparison_table.rows.length > 0 && (
+                        <div className="overflow-x-auto rounded-xl border border-teal-500/40 bg-white/80">
+                          <table className="w-full text-left text-sm">
+                            {sec.comparison_table.headers && sec.comparison_table.headers.length > 0 && (
+                              <thead className="bg-teal-500/15 font-bold text-teal-950">
+                                <tr>
+                                  {sec.comparison_table.headers.map((h, hIdx) => (
+                                    <th key={hIdx} className="border-b border-teal-500/30 px-3 py-1.5">
+                                      {h}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                            )}
+                            <tbody>
+                              {sec.comparison_table.rows.map((row, rIdx) => (
+                                <tr key={rIdx} className="border-b border-slate-200/70 last:border-b-0">
+                                  {row.map((cell, cIdx) => (
+                                    <td key={cIdx} className="px-3 py-1.5">
+                                      {cell}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+
+                      {sec.callout_tip && (
+                        <div className="rounded-xl border-2 border-dashed border-amber-400/80 bg-yellow-100/75 px-4 py-2 text-[15px] font-semibold text-amber-950">
+                          {sec.callout_tip}
                         </div>
                       )}
                     </div>

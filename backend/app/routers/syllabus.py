@@ -50,7 +50,7 @@ def _persist_syllabus_tree(
     db.add(syl)
     db.flush()
 
-    topics_with_subjects = []
+    subject_pairs = []
     for s_idx, s_data in enumerate(structured_subjects):
         subj = Subject(
             user_id=user.id,
@@ -60,8 +60,11 @@ def _persist_syllabus_tree(
             exam_date=exam_date,
         )
         db.add(subj)
-        db.flush()
+        subject_pairs.append((subj, s_data))
+    db.flush()
 
+    unit_pairs = []
+    for subj, s_data in subject_pairs:
         for u_idx, u_data in enumerate(s_data.get("units") or [], start=1):
             unit = Unit(
                 user_id=user.id,
@@ -70,32 +73,39 @@ def _persist_syllabus_tree(
                 unit_number=u_idx,
             )
             db.add(unit)
-            db.flush()
+            unit_pairs.append((unit, subj.name, u_data))
+    db.flush()
 
-            for t_data in u_data.get("topics") or []:
-                diff = t_data.get("difficulty", "medium").lower()
-                if diff not in ("easy", "medium", "hard"):
-                    diff = "medium"
-                topic = Topic(
-                    user_id=user.id,
-                    unit_id=unit.id,
-                    title=sanitize_text(t_data["title"], 255),
-                    subtopics=t_data.get("subtopics") or [],
-                    difficulty=diff,
-                )
-                db.add(topic)
-                db.flush()
+    topics_with_subjects = []
+    for unit, subj_name, u_data in unit_pairs:
+        for t_data in u_data.get("topics") or []:
+            diff = t_data.get("difficulty", "medium").lower()
+            if diff not in ("easy", "medium", "hard"):
+                diff = "medium"
+            topic = Topic(
+                user_id=user.id,
+                unit_id=unit.id,
+                title=sanitize_text(t_data["title"], 255),
+                subtopics=t_data.get("subtopics") or [],
+                difficulty=diff,
+            )
+            db.add(topic)
+            topics_with_subjects.append((topic, subj_name))
+    db.flush()
 
-                db.add(TopicProgress(
-                    user_id=user.id,
-                    topic_id=topic.id,
-                    subject_name=subj.name,
-                    topic_name=topic.title,
-                    mastery_score=0.0,
-                    is_completed=False,
-                ))
-                topics_with_subjects.append((topic, subj.name))
-
+    progress_rows = [
+        TopicProgress(
+            user_id=user.id,
+            topic_id=topic.id,
+            subject_name=subj_name,
+            topic_name=topic.title,
+            mastery_score=0.0,
+            is_completed=False,
+        )
+        for topic, subj_name in topics_with_subjects
+    ]
+    if progress_rows:
+        db.add_all(progress_rows)
     db.commit()
     summary = generate_deterministic_schedule(
         db=db,
@@ -221,7 +231,7 @@ async def upload_syllabus_pdf(
         raise HTTPException(status_code=400, detail="Syllabus upload expects a PDF file.")
     validate_pdf_magic(raw_bytes)
 
-    extracted = extract_pdf_with_ocr(raw_bytes)
+    extracted = extract_pdf_with_ocr(raw_bytes, max_ocr_pages=10, ocr_dpi=150)
     if not extracted["full_text"]:
         raise HTTPException(status_code=422, detail="Could not extract text from syllabus PDF.")
 

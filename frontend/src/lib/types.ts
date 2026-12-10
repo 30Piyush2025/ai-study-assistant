@@ -119,15 +119,26 @@ export interface UploadedDocument {
   created_at: string;
 }
 
-export type NoteStyle = "notebook" | "cornell" | "cheat_sheet" | "step_by_step" | "qa_flash";
+export type NoteStyle =
+  | "style_dotted_technical"
+  | "style_bujo_mindmap"
+  | "style_lined_visual"
+  | "style_cream_sketchnote";
 
 export interface NoteSection {
+  page_number?: number;
+  total_pages?: number;
   heading: string;
+  timestamp_badge?: string;
+  subtitle_or_weightage?: string;
+  core_concept?: string;
   summary: string;
   key_points: string[];
   margin_note?: string;
   definition?: string;
   example?: string;
+  comparison_table?: { headers?: string[]; rows?: string[][] } | null;
+  callout_tip?: string;
 }
 
 export interface StructuredNoteContent {
@@ -137,6 +148,7 @@ export interface StructuredNoteContent {
   note_style?: NoteStyle | string;
   custom_instructions?: string;
   detail_level: string;
+  total_pages?: number;
   language: string;
   keywords: string[];
   sections: NoteSection[];
@@ -157,6 +169,7 @@ export interface GeneratedNoteSummary {
   note_style?: NoteStyle | string;
   custom_instructions?: string;
   detail_level?: string;
+  page_count?: number;
   language: string;
   paper_style: "ruled" | "plain" | "grid" | string;
   ink_color: "blue" | "black" | string;
@@ -189,7 +202,7 @@ export interface ChatMessage {
 
 export interface QuizQuestion {
   id: number;
-  question_type: "mcq" | "true_false" | "short_answer" | "fill_blank" | string;
+  question_type: "mcq" | "true_false" | "fill_blank" | string;
   question_text: string;
   options: string[];
   topic_tag: string;
@@ -230,6 +243,7 @@ export interface QuizSubmitResult {
     question_id: number;
     question_text: string;
     question_type: string;
+    options?: string[];
     submitted_answer: string;
     correct_answer: string;
     is_correct: boolean;
@@ -243,6 +257,8 @@ export interface Flashcard {
   document_id?: number | null;
   subject: string;
   topic: string;
+  difficulty?: "easy" | "medium" | "hard" | string;
+  importance_tag?: string;
   front: string;
   back: string;
   status: "new" | "known" | "need_revision";

@@ -60,6 +60,8 @@ def _serialize_card(card: Flashcard) -> dict:
         "document_id": card.document_id,
         "subject": card.subject,
         "topic": card.topic,
+        "difficulty": getattr(card, "difficulty", None) or "medium",
+        "importance_tag": getattr(card, "importance_tag", None) or "",
         "front": card.front,
         "back": card.back,
         "status": card.status,
@@ -77,6 +79,7 @@ def _serialize_card(card: Flashcard) -> dict:
 def list_flashcards(
     topic: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
+    difficulty: Optional[str] = Query(None),
     due_only: bool = Query(False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -86,6 +89,8 @@ def list_flashcards(
         q = q.filter(Flashcard.topic.ilike(f"%{topic}%"))
     if status:
         q = q.filter(Flashcard.status == status)
+    if difficulty in ("easy", "medium", "hard"):
+        q = q.filter(Flashcard.difficulty == difficulty)
     cards = q.order_by(Flashcard.created_at.desc()).all()
     now = datetime.now(timezone.utc)
     if due_only:
@@ -131,6 +136,7 @@ def create_flashcards(
         subject=subject,
         topic=topic,
         count=payload.count,
+        difficulty=payload.difficulty,
         user_settings=us,
     )
 
@@ -141,6 +147,8 @@ def create_flashcards(
             document_id=payload.document_id,
             subject=subject,
             topic=cd["topic"],
+            difficulty=cd.get("difficulty") or payload.difficulty,
+            importance_tag=cd.get("importance_tag") or "",
             front=cd["front"],
             back=cd["back"],
             status="new",

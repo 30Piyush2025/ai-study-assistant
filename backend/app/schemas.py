@@ -121,12 +121,16 @@ class DocumentRenameRequest(BaseModel):
 
 class NotesGenerateRequest(BaseModel):
     document_id: Optional[int] = None
-    source_text: Optional[str] = Field(None, max_length=100000)
+    source_text: Optional[str] = Field(None, max_length=250000)
     title: Optional[str] = Field(None, max_length=255)
     subject: str = Field("General", max_length=200)
     note_mode: str = Field("diagram_theory", pattern="^(diagram_theory|theory_only|diagram_only)$")
-    note_style: str = Field("notebook", pattern="^(notebook|cornell|cheat_sheet|step_by_step|qa_flash)$")
+    note_style: str = Field(
+        "style_dotted_technical",
+        pattern="^(style_dotted_technical|style_bujo_mindmap|style_lined_visual|style_cream_sketchnote|notebook|cornell|cheat_sheet|step_by_step|qa_flash)$",
+    )
     detail_level: str = Field("detailed", pattern="^(short|detailed)$")
+    target_pages: Optional[int] = Field(None, ge=3, le=30)
     language: str = Field("English", pattern="^(English|Hinglish)$")
     paper_style: str = Field("ruled", pattern="^(ruled|plain|grid)$")
     ink_color: str = Field("blue", pattern="^(blue|black)$")
@@ -172,7 +176,7 @@ class QuizGenerateRequest(BaseModel):
     topic: str = Field("", max_length=200)
     num_questions: int = Field(5, ge=1, le=25)
     difficulty: str = Field("medium", pattern="^(easy|medium|hard)$")
-    question_type: str = Field("mixed", pattern="^(mixed|mcq|true_false|short_answer|fill_blank)$")
+    question_type: str = Field("mixed", pattern="^(mixed|mcq|true_false|fill_blank)$")
     timer_minutes: int = Field(15, ge=1, le=180)
 
 
@@ -187,6 +191,7 @@ class FlashcardsGenerateRequest(BaseModel):
     subject: str = Field("General", max_length=200)
     topic: str = Field("", max_length=200)
     count: int = Field(8, ge=1, le=30)
+    difficulty: str = Field("medium", pattern="^(easy|medium|hard)$")
 
 
 class FlashcardStatusRequest(BaseModel):

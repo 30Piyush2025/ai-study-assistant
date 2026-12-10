@@ -82,3 +82,18 @@ def get_db():
 def init_db() -> None:
     from app import models  # noqa: F401
     Base.metadata.create_all(bind=engine)
+    # Apply lightweight additive column migrations safely across SQLite and PostgreSQL
+    try:
+        with engine.begin() as conn:
+            dialect = conn.dialect.name
+            if dialect == "sqlite":
+                cols = {r[1] for r in conn.execute(text("PRAGMA table_info(flashcards)")).fetchall()}
+                if "difficulty" not in cols:
+                    conn.execute(text("ALTER TABLE flashcards ADD COLUMN difficulty VARCHAR(20) NOT NULL DEFAULT 'medium'"))
+                if "importance_tag" not in cols:
+                    conn.execute(text("ALTER TABLE flashcards ADD COLUMN importance_tag VARCHAR(80) NOT NULL DEFAULT ''"))
+            elif dialect == "postgresql":
+                conn.execute(text("ALTER TABLE public.flashcards ADD COLUMN IF NOT EXISTS difficulty VARCHAR(20) NOT NULL DEFAULT 'medium'"))
+                conn.execute(text("ALTER TABLE public.flashcards ADD COLUMN IF NOT EXISTS importance_tag VARCHAR(80) NOT NULL DEFAULT ''"))
+    except Exception as exc:
+        logger.debug("Additive flashcard migration skipped: %s", exc)

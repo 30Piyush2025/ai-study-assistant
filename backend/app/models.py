@@ -327,6 +327,8 @@ class Flashcard(Base):
     document_id = Column(Integer, ForeignKey("uploaded_documents.id", ondelete="SET NULL"), nullable=True)
     subject = Column(String(200), default="General", nullable=False)
     topic = Column(String(200), default="General", nullable=False)
+    difficulty = Column(String(20), default="medium", nullable=False)  # easy | medium | hard
+    importance_tag = Column(String(80), default="", nullable=False)
     front = Column(Text, nullable=False)
     back = Column(Text, nullable=False)
     status = Column(String(32), default="new", nullable=False)  # new | known | need_revision

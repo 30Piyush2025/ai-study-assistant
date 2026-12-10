@@ -119,6 +119,35 @@ h4,
   background-color: #fdfbf7;
 }
 
+.notebook-paper-dotted-tech {
+  background-color: #faf9f5;
+  background-image:
+    radial-gradient(rgba(77, 182, 172, 0.35) 1.25px, transparent 1.25px);
+  background-size: 18px 18px;
+}
+
+.notebook-paper-bujo {
+  background-color: #fbf8f1;
+  background-image:
+    radial-gradient(rgba(224, 122, 95, 0.32) 1.25px, transparent 1.25px);
+  background-size: 18px 18px;
+}
+
+.notebook-paper-lined-visual {
+  background-color: #fffdf9;
+  background-image:
+    linear-gradient(90deg, transparent 62px, rgba(244, 114, 182, 0.42) 62px, rgba(244, 114, 182, 0.42) 64px, transparent 64px),
+    repeating-linear-gradient(to bottom, transparent, transparent 30px, rgba(96, 108, 56, 0.18) 30px, rgba(96, 108, 56, 0.18) 31px);
+  background-size: 100% 100%, 100% 31px;
+  background-position: 0 0, 0 24px;
+}
+
+.notebook-paper-cream-sketch {
+  background-color: #fffbeb;
+  background-image:
+    linear-gradient(to bottom right, rgba(245, 158, 11, 0.04), rgba(251, 191, 36, 0.08));
+}
+
 .font-hand-body {
   font-family: "PatrickHandLocal", "Patrick Hand", "Comic Sans MS", cursive, sans-serif;
 }

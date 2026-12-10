@@ -1059,3 +1059,123 @@ def test_14_vertex_express_key_settings_validation_and_youtube_fallbacks(client:
     # Clean up Alice's test Groq key
     client.put("/api/settings", headers=hdr, json={"clear_groq_key": True, "ai_provider": "gemini"})
 
+
+def test_15_quiz_types_hard_flashcards_4styles_and_detailed_notes(client: TestClient, alice_headers: dict):
+    import io
+    from pypdf import PdfReader
+
+    hdr = _auth(alice_headers)
+    docs = client.get("/api/documents", headers=hdr).json()["documents"]
+    os_doc = next(d for d in docs if "os_scheduling" in d["filename"])
+
+    # 1. Quiz rejects short_answer (422) and allows only mcq / true_false / fill_blank
+    bad_qz = client.post(
+        "/api/quiz/generate",
+        headers=hdr,
+        json={"document_id": os_doc["id"], "subject": "OS", "question_type": "short_answer"},
+    )
+    assert bad_qz.status_code == 422
+
+    qz_res = client.post(
+        "/api/quiz/generate",
+        headers=hdr,
+        json={
+            "document_id": os_doc["id"],
+            "subject": "OS",
+            "topic": "Deadlocks",
+            "num_questions": 6,
+            "difficulty": "medium",
+            "question_type": "mixed",
+        },
+    )
+    assert qz_res.status_code == 200
+    qz = qz_res.json()["quiz"]
+    assert all(q["question_type"] in ("mcq", "true_false", "fill_blank") for q in qz["questions"])
+
+    sub = client.post(
+        f"/api/quiz/{qz['id']}/submit",
+        headers=hdr,
+        json={"answers": {str(q["id"]): (q["options"][0] if q["options"] else "Deadlock") for q in qz["questions"]}, "time_taken_seconds": 40},
+    )
+    assert sub.status_code == 200
+    detail = sub.json()["results_detail"]
+    assert len(detail) == 6
+    assert all("explanation" in d and len(d["explanation"]) > 15 and "options" in d for d in detail)
+
+    # 2. Flashcards Easy / Medium / Hard mode & Most Repeated long answers + difficulty filter
+    hard_fc = client.post(
+        "/api/flashcards/generate",
+        headers=hdr,
+        json={"document_id": os_doc["id"], "subject": "OS", "topic": "Scheduling", "count": 3, "difficulty": "hard"},
+    )
+    assert hard_fc.status_code == 200
+    h_cards = hard_fc.json()["flashcards"]
+    assert len(h_cards) == 3
+    assert all(c["difficulty"] == "hard" and "Repeated" in c["importance_tag"] and len(c["back"]) > 100 for c in h_cards)
+
+    easy_fc = client.post(
+        "/api/flashcards/generate",
+        headers=hdr,
+        json={"document_id": os_doc["id"], "subject": "OS", "topic": "Scheduling", "count": 2, "difficulty": "easy"},
+    )
+    assert easy_fc.status_code == 200
+    assert all(c["difficulty"] == "easy" for c in easy_fc.json()["flashcards"])
+
+    only_hard = client.get("/api/flashcards?difficulty=hard", headers=hdr)
+    assert only_hard.status_code == 200
+    assert len(only_hard.json()["flashcards"]) >= 3
+    assert all(c["difficulty"] == "hard" for c in only_hard.json()["flashcards"])
+
+    # 3. Notes Studio: 4 PDF guide styles + Detailed 15-20+ page guarantee & Short 3-6 page mode
+    long_lecture = "\n\n".join(
+        f"[{i:02d}:00] Lecture Segment {i}: Detailed explanation of Operating Systems module {i}. "
+        f"CPU Scheduling uses ready queues, time quantum q, and context switch overhead. "
+        f"TurnaroundTime = CompletionTime - ArrivalTime and WaitingTime = TurnaroundTime - BurstTime. "
+        f"Deadlock occurs when Mutual Exclusion, Hold and Wait, No Preemption, and Circular Wait hold together."
+        for i in range(1, 22)
+    )
+    detailed_note = client.post(
+        "/api/notes/generate",
+        headers=hdr,
+        json={
+            "source_text": long_lecture,
+            "title": "4-Hour OS Marathon Lecture",
+            "subject": "Operating Systems",
+            "note_mode": "diagram_theory",
+            "note_style": "style_dotted_technical",
+            "detail_level": "detailed",
+            "target_pages": 16,
+            "language": "English",
+        },
+    )
+    assert detailed_note.status_code == 200
+    dn = detailed_note.json()["note"]
+    assert dn["note_style"] == "style_dotted_technical"
+    assert dn["detail_level"] == "detailed"
+    assert dn["page_count"] >= 15
+    assert len(dn["structured_content"]["sections"]) >= 15
+
+    pdf_res = client.get(f"/api/notes/{dn['id']}/pdf", headers=hdr)
+    assert pdf_res.status_code == 200
+    reader = PdfReader(io.BytesIO(pdf_res.content))
+    assert len(reader.pages) >= 15
+
+    for extra_style in ("style_bujo_mindmap", "style_lined_visual", "style_cream_sketchnote"):
+        short_note = client.post(
+            "/api/notes/generate",
+            headers=hdr,
+            json={
+                "document_id": os_doc["id"],
+                "subject": "Operating Systems",
+                "note_mode": "diagram_theory",
+                "note_style": extra_style,
+                "detail_level": "short",
+                "language": "Hinglish",
+            },
+        )
+        assert short_note.status_code == 200
+        sn = short_note.json()["note"]
+        assert sn["note_style"] == extra_style
+        assert sn["detail_level"] == "short"
+        assert 3 <= sn["page_count"] <= 6
+

@@ -23,7 +23,11 @@ def clean_extracted_text(raw_text: str) -> str:
     return text.strip()
 
 
-def extract_pdf_with_ocr(pdf_bytes: bytes) -> Dict[str, Any]:
+def extract_pdf_with_ocr(
+    pdf_bytes: bytes,
+    max_ocr_pages: int = 25,
+    ocr_dpi: int = 180,
+) -> Dict[str, Any]:
     """
     Extract text from PDF bytes using PyMuPDF (with PyPDF fallback).
     Automatically detects image-based/scanned pages and runs Tesseract OCR.
@@ -45,9 +49,9 @@ def extract_pdf_with_ocr(pdf_bytes: bytes) -> Dict[str, Any]:
             needs_ocr = len(text) < 45 and (len(images) > 0 or len(text) == 0)
             used_ocr_here = False
 
-            if needs_ocr:
+            if needs_ocr and len(ocr_pages) < max_ocr_pages:
                 try:
-                    pix = page.get_pixmap(dpi=200)
+                    pix = page.get_pixmap(dpi=ocr_dpi)
                     img = Image.open(io.BytesIO(pix.tobytes("png")))
                     ocr_text = clean_extracted_text(pytesseract.image_to_string(img))
                     if len(ocr_text) > len(text):

@@ -56,7 +56,51 @@ def _ensure_fonts() -> Tuple[str, str]:
     return HAND_FONT_BODY, HAND_FONT_HEAD
 
 
-def _ink_palette(ink_color: str) -> Dict[str, colors.Color]:
+def _ink_palette(ink_color: str, note_style: str = "") -> Dict[str, colors.Color]:
+    if note_style == "style_dotted_technical":
+        return {
+            "primary": colors.HexColor("#0f172a") if ink_color == "black" else colors.HexColor("#172554"),
+            "heading": colors.HexColor("#0f766e"),
+            "accent": colors.HexColor("#4DB6AC"),
+            "muted": colors.HexColor("#475569"),
+            "highlight": colors.HexColor("#FFF176"),
+            "box_fill": colors.HexColor("#f0fdfa"),
+            "box_border": colors.HexColor("#4DB6AC"),
+            "paper_bg": colors.HexColor("#fafaf5"),
+        }
+    if note_style == "style_bujo_mindmap":
+        return {
+            "primary": colors.HexColor("#222222"),
+            "heading": colors.HexColor("#9a3412"),
+            "accent": colors.HexColor("#E07A5F"),
+            "muted": colors.HexColor("#4d7c0f"),
+            "highlight": colors.HexColor("#fde68a"),
+            "box_fill": colors.HexColor("#f0f7f4"),
+            "box_border": colors.HexColor("#81B29A"),
+            "paper_bg": colors.HexColor("#fbf8f1"),
+        }
+    if note_style == "style_lined_visual":
+        return {
+            "primary": colors.HexColor("#1B263B"),
+            "heading": colors.HexColor("#3f4d20"),
+            "accent": colors.HexColor("#606C38"),
+            "muted": colors.HexColor("#78350f"),
+            "highlight": colors.HexColor("#F6E05E"),
+            "box_fill": colors.HexColor("#fefce8"),
+            "box_border": colors.HexColor("#DDA15E"),
+            "paper_bg": colors.HexColor("#fffdf9"),
+        }
+    if note_style == "style_cream_sketchnote":
+        return {
+            "primary": colors.HexColor("#1f2937"),
+            "heading": colors.HexColor("#92400e"),
+            "accent": colors.HexColor("#F59E0B"),
+            "muted": colors.HexColor("#78350f"),
+            "highlight": colors.HexColor("#FDE68A"),
+            "box_fill": colors.HexColor("#fffbeb"),
+            "box_border": colors.HexColor("#F59E0B"),
+            "paper_bg": colors.HexColor("#fffdf0"),
+        }
     if ink_color == "black":
         return {
             "primary": colors.HexColor("#1a1d24"),
@@ -66,6 +110,7 @@ def _ink_palette(ink_color: str) -> Dict[str, colors.Color]:
             "highlight": colors.HexColor("#fef08a"),
             "box_fill": colors.HexColor("#f8fafc"),
             "box_border": colors.HexColor("#334155"),
+            "paper_bg": colors.HexColor("#fffdf7"),
         }
     return {
         "primary": colors.HexColor("#1e3a8a"),
@@ -75,28 +120,56 @@ def _ink_palette(ink_color: str) -> Dict[str, colors.Color]:
         "highlight": colors.HexColor("#fef08a"),
         "box_fill": colors.HexColor("#eff6ff"),
         "box_border": colors.HexColor("#1d4ed8"),
+        "paper_bg": colors.HexColor("#fffdf7"),
     }
 
 
-def _draw_paper_background(c: Canvas, paper_style: str, page_num: int, subject: str, ink: Dict[str, colors.Color], body_font: str) -> None:
-    # Warm ivory notebook sheet
+def _draw_paper_background(
+    c: Canvas,
+    paper_style: str,
+    page_num: int,
+    subject: str,
+    ink: Dict[str, colors.Color],
+    body_font: str,
+    note_style: str = "",
+) -> None:
     c.saveState()
-    c.setFillColor(colors.HexColor("#fffdf7"))
+    c.setFillColor(ink.get("paper_bg", colors.HexColor("#fffdf7")))
     c.rect(0, 0, PAGE_W, PAGE_H, stroke=0, fill=1)
 
-    if paper_style == "ruled":
+    effective_paper = paper_style
+    if note_style in ("style_dotted_technical", "style_bujo_mindmap"):
+        effective_paper = "dotted"
+    elif note_style == "style_lined_visual":
+        effective_paper = "ruled"
+    elif note_style == "style_cream_sketchnote":
+        effective_paper = "cream_unlined"
+
+    if effective_paper == "dotted":
+        c.setFillColor(colors.HexColor("#cbd5e1") if note_style == "style_dotted_technical" else colors.HexColor("#d6ccc2"))
+        step = 18
+        x = 28
+        while x <= PAGE_W - 28:
+            y = 42
+            while y <= PAGE_H - 42:
+                c.circle(x, y, 0.75, stroke=0, fill=1)
+                y += step
+            x += step
+        c.setStrokeColor(ink["accent"])
+        c.setLineWidth(1.0)
+        c.line(24, PAGE_H - 52, PAGE_W - 24, PAGE_H - 52)
+    elif effective_paper == "ruled":
         c.setStrokeColor(colors.HexColor("#cfe0f5"))
         c.setLineWidth(0.6)
         y = 58
         while y < PAGE_H - 56:
             c.line(24, y, PAGE_W - 24, y)
             y += 22
-        # Classic red margin line + double top header rule
         c.setStrokeColor(colors.HexColor("#f08a8a"))
         c.setLineWidth(1.1)
         c.line(MARGIN_LEFT - 14, 34, MARGIN_LEFT - 14, PAGE_H - 34)
         c.line(24, PAGE_H - 56, PAGE_W - 24, PAGE_H - 56)
-    elif paper_style == "grid":
+    elif effective_paper == "grid":
         c.setStrokeColor(colors.HexColor("#e2ecf7"))
         c.setLineWidth(0.45)
         step = 18
@@ -112,19 +185,17 @@ def _draw_paper_background(c: Canvas, paper_style: str, page_num: int, subject: 
         c.setLineWidth(0.9)
         c.line(MARGIN_LEFT - 14, 34, MARGIN_LEFT - 14, PAGE_H - 34)
     else:
-        # Plain notebook border with subtle margin guide
-        c.setStrokeColor(colors.HexColor("#e5e7eb"))
-        c.setLineWidth(0.8)
-        c.roundRect(22, 26, PAGE_W - 44, PAGE_H - 52, 8, stroke=1, fill=0)
+        c.setStrokeColor(ink["accent"] if note_style == "style_cream_sketchnote" else colors.HexColor("#e5e7eb"))
+        c.setLineWidth(1.0 if note_style == "style_cream_sketchnote" else 0.8)
+        c.roundRect(22, 26, PAGE_W - 44, PAGE_H - 52, 10, stroke=1, fill=0)
 
-    # Notebook spiral holes along the left edge
-    c.setFillColor(colors.HexColor("#e5e7eb"))
-    c.setStrokeColor(colors.HexColor("#cbd5e1"))
-    c.setLineWidth(0.6)
-    for hy in range(95, int(PAGE_H) - 70, 52):
-        c.circle(16, hy, 5.5, stroke=1, fill=1)
+    if note_style not in ("style_dotted_technical", "style_bujo_mindmap", "style_cream_sketchnote"):
+        c.setFillColor(colors.HexColor("#e5e7eb"))
+        c.setStrokeColor(colors.HexColor("#cbd5e1"))
+        c.setLineWidth(0.6)
+        for hy in range(95, int(PAGE_H) - 70, 52):
+            c.circle(16, hy, 5.5, stroke=1, fill=1)
 
-    # Top-right date/subject stamp & bottom page number
     c.setFillColor(ink["muted"])
     c.setFont(body_font, 9)
     c.drawRightString(PAGE_W - MARGIN_RIGHT, PAGE_H - 38, f"Subject: {subject[:38]}")
@@ -349,7 +420,8 @@ def render_handwritten_notes_pdf(
 ) -> str:
     """Render structured handwritten notes into a realistic multi-page PDF."""
     body_font, head_font = _ensure_fonts()
-    ink = _ink_palette(ink_color)
+    style_raw = str(note_data.get("note_style") or "").strip()
+    ink = _ink_palette(ink_color, note_style=style_raw)
     subject = str(note_data.get("subject", "Study Notes"))
     title = str(note_data.get("title", "Handwritten Revision Notes"))
     keywords = [str(k) for k in (note_data.get("keywords") or [])]
@@ -357,7 +429,7 @@ def render_handwritten_notes_pdf(
     c = Canvas(output_path, pagesize=A4)
     c.setTitle(title)
     page_num = 1
-    _draw_paper_background(c, paper_style, page_num, subject, ink, body_font)
+    _draw_paper_background(c, paper_style, page_num, subject, ink, body_font, note_style=style_raw)
 
     y = TOP_Y - 12
 
@@ -365,7 +437,7 @@ def render_handwritten_notes_pdf(
         nonlocal page_num, y
         c.showPage()
         page_num += 1
-        _draw_paper_background(c, paper_style, page_num, subject, ink, body_font)
+        _draw_paper_background(c, paper_style, page_num, subject, ink, body_font, note_style=style_raw)
         y = TOP_Y - 12
 
     def ensure_space(needed: float) -> None:
@@ -385,8 +457,11 @@ def render_handwritten_notes_pdf(
     c.setFillColor(ink["muted"])
     c.setFont(body_font, 10)
     mode_lbl = note_data.get("note_mode", "diagram_theory").replace("_", " ").title()
-    style_raw = str(note_data.get("note_style") or "").strip()
     style_labels = {
+        "style_dotted_technical": "Dotted Technical Notes",
+        "style_bujo_mindmap": "Bullet-Journal Mind-Map",
+        "style_lined_visual": "Ruled Lined Visual Notes",
+        "style_cream_sketchnote": "Cream Sketchnote Summary",
         "notebook": "Classic Notebook",
         "cornell": "Cornell Method",
         "cheat_sheet": "Exam Cheat Sheet",
@@ -405,9 +480,32 @@ def render_handwritten_notes_pdf(
         y -= 13
     y -= 9
 
+    sections_list = note_data.get("sections") or []
+    one_section_per_page = (
+        str(note_data.get("detail_level", "")).lower() == "detailed"
+        and len(sections_list) >= 12
+    )
+
     # Sections
-    for idx, sec in enumerate(note_data.get("sections") or [], start=1):
-        ensure_space(90)
+    for idx, sec in enumerate(sections_list, start=1):
+        if one_section_per_page and idx > 1:
+            new_page()
+        else:
+            ensure_space(90)
+
+        ts_badge = str(sec.get("timestamp_badge") or "").strip()
+        if ts_badge:
+            c.saveState()
+            c.setFillColor(ink["highlight"])
+            c.setStrokeColor(ink["accent"])
+            bw = min(130, max(54, c.stringWidth(ts_badge, body_font, 8.5) + 14))
+            c.roundRect(MARGIN_LEFT, y - 4, bw, 15, 4, stroke=1, fill=1)
+            c.setFillColor(ink["heading"])
+            c.setFont(body_font, 8.5)
+            c.drawString(MARGIN_LEFT + 6, y + 1, ts_badge[:20])
+            c.restoreState()
+            y -= 18
+
         heading = f"{idx}. {sec.get('heading', f'Section {idx}')}"
         h_size = 18 if head_font == "Caveat" else 14
         c.setFillColor(ink["heading"])
@@ -417,6 +515,13 @@ def render_handwritten_notes_pdf(
             c.drawString(MARGIN_LEFT, y, hl)
             _draw_sketch_underline(c, MARGIN_LEFT, y - 3, min(CONTENT_W, c.stringWidth(hl, head_font, h_size)), ink["accent"])
             y -= 20
+
+        sub_meta = str(sec.get("subtitle_or_weightage") or sec.get("core_concept") or "").strip()
+        if sub_meta:
+            c.setFillColor(ink["muted"])
+            c.setFont(body_font, 9)
+            c.drawString(MARGIN_LEFT, y, sub_meta[:82])
+            y -= 14
 
         # Margin callout annotation in left margin area
         margin_note = sec.get("margin_note")
@@ -476,6 +581,56 @@ def render_handwritten_notes_pdf(
                 c.drawString(MARGIN_LEFT + 8, ey, el)
                 ey -= 14
             y -= ex_h + 8
+
+        ct = sec.get("comparison_table")
+        if isinstance(ct, dict) and ct.get("rows"):
+            headers = [str(h) for h in (ct.get("headers") or [])][:3]
+            rows = [r for r in (ct.get("rows") or []) if isinstance(r, list)][:5]
+            if rows:
+                cols_n = max(len(headers), max((len(r) for r in rows), default=2), 2)
+                col_w = CONTENT_W / min(cols_n, 3)
+                tbl_h = 20 + len(rows) * 18
+                ensure_space(tbl_h + 10)
+                c.saveState()
+                c.setStrokeColor(ink["accent"])
+                c.setFillColor(ink["box_fill"])
+                c.rect(MARGIN_LEFT, y - 18, CONTENT_W, 18, stroke=1, fill=1)
+                c.setFillColor(ink["heading"])
+                c.setFont(body_font, 9.5)
+                for c_i in range(min(cols_n, 3)):
+                    h_txt = headers[c_i] if c_i < len(headers) else f"Col {c_i + 1}"
+                    c.drawString(MARGIN_LEFT + c_i * col_w + 5, y - 13, h_txt[:24])
+                ry = y - 36
+                for r in rows:
+                    c.setFillColor(colors.white)
+                    c.rect(MARGIN_LEFT, ry, CONTENT_W, 18, stroke=1, fill=1)
+                    c.setFillColor(ink["primary"])
+                    c.setFont(body_font, 9)
+                    for c_i in range(min(cols_n, 3)):
+                        cell = str(r[c_i]) if c_i < len(r) else ""
+                        c.drawString(MARGIN_LEFT + c_i * col_w + 5, ry + 5, cell[:26])
+                    ry -= 18
+                c.restoreState()
+                y -= tbl_h + 8
+
+        tip_txt = str(sec.get("callout_tip") or "").strip()
+        if tip_txt:
+            t_lines = _wrap_text(c, tip_txt, body_font, 10, CONTENT_W - 16)
+            th = 14 + len(t_lines) * 14
+            ensure_space(th + 8)
+            c.saveState()
+            c.setFillColor(ink["highlight"])
+            c.setStrokeColor(ink["accent"])
+            c.setDash(3, 2)
+            c.roundRect(MARGIN_LEFT, y - th + 8, CONTENT_W, th, 4, stroke=1, fill=1)
+            c.restoreState()
+            ty = y - 5
+            for tl in t_lines:
+                c.setFillColor(ink["heading"])
+                c.setFont(body_font, 10)
+                c.drawString(MARGIN_LEFT + 8, ty, tl)
+                ty -= 14
+            y -= th + 8
 
         y -= 8
 

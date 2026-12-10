@@ -59,7 +59,13 @@ def _heuristic_parse_syllabus(raw_text: str, title: str, default_difficulty: str
         current_subject["units"].append(current_unit)
         return current_unit
 
+    parsed_topics_count = 0
     for line in lines:
+        if re.match(r"^\[Page\s+\d+\]$", line, re.IGNORECASE):
+            continue
+        if line.startswith(("http://", "https://", "{", "}", "[", "]", "\"")) or line.endswith((",", "{", "[")):
+            continue
+
         sm = subject_re.match(line)
         if sm:
             ensure_subject(sm.group(1))
@@ -78,7 +84,7 @@ def _heuristic_parse_syllabus(raw_text: str, title: str, default_difficulty: str
             line = re.sub(r"\s*[\[(](easy|medium|hard)[\])]\s*", " ", line, flags=re.IGNORECASE).strip()
 
         clean_line = re.sub(r"^[\-\*\u2022\d\.\)]+\s*", "", line).strip()
-        if not clean_line:
+        if not clean_line or len(clean_line) < 4:
             continue
 
         if current_unit is None:
@@ -97,7 +103,7 @@ def _heuristic_parse_syllabus(raw_text: str, title: str, default_difficulty: str
             topic_title = clean_line
             subtopics = []
 
-        if len(topic_title) > 2:
+        if len(topic_title) > 3 and parsed_topics_count < 36:
             # Estimate difficulty heuristically if not explicitly tagged
             if not diff_match and any(kw in topic_title.lower() for kw in ("advanced", "theorem", "derivation", "architecture", "algorithm", "optimization", "calculus", "quantum")):
                 diff = "hard"
@@ -106,6 +112,7 @@ def _heuristic_parse_syllabus(raw_text: str, title: str, default_difficulty: str
                 "subtopics": subtopics[:8],
                 "difficulty": diff,
             })
+            parsed_topics_count += 1
 
     # Clean empty units
     for subj in subjects:
